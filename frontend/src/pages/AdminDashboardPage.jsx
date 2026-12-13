@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   addOrganizationStaff,
   assignCounterStaff,
   createOrganizationCounter,
   createOrganizationService,
   deactivateOrganizationStaff,
+  fetchAnalyticsSummary,
+  fetchHistoricalAnalytics,
   fetchOrganizationCounters,
   fetchOrganizationServices,
   fetchOrganizationStaff,
@@ -30,6 +41,10 @@ export default function AdminDashboardPage() {
   const [error, setError] = useState("");
   const [retrainResult, setRetrainResult] = useState(null);
   const [retraining, setRetraining] = useState(false);
+  const [analyticsDays, setAnalyticsDays] = useState(7);
+  const [analyticsSummary, setAnalyticsSummary] = useState(null);
+  const [historicalData, setHistoricalData] = useState([]);
+  const [analyticsError, setAnalyticsError] = useState("");
 
   const [svcForm, setSvcForm] = useState({
     name: "",
@@ -60,9 +75,13 @@ export default function AdminDashboardPage() {
       setServices(svcs || []);
       setCounters(cnts || []);
       setMembers(staffList || []);
-      if (svcs?.length > 0 && !cntForm.primary_service_id) {
-        setCntForm((prev) => ({ ...prev, primary_service_id: svcs[0].id }));
-      }
+      setCntForm((prev) => ({
+        ...prev,
+        primary_service_id:
+          svcs?.some((s) => s.id === prev.primary_service_id)
+            ? prev.primary_service_id
+            : svcs?.[0]?.id || "",
+      }));
     } catch (err) {
       setError(err.message || "Failed to load admin portal.");
     } finally {
@@ -70,9 +89,28 @@ export default function AdminDashboardPage() {
     }
   }, [selectedOrgId, accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const loadAnalytics = useCallback(async () => {
+    if (!selectedOrgId) return;
+    setAnalyticsError("");
+    try {
+      const [summary, historical] = await Promise.all([
+        fetchAnalyticsSummary(selectedOrgId, accessToken),
+        fetchHistoricalAnalytics(selectedOrgId, analyticsDays, accessToken),
+      ]);
+      setAnalyticsSummary(summary);
+      setHistoricalData(historical?.daily_metrics || historical || []);
+    } catch (err) {
+      setAnalyticsError(err.message || "Analytics unavailable.");
+    }
+  }, [selectedOrgId, analyticsDays, accessToken]);
+
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
 
   async function handleCreateService(e) {
     e.preventDefault();
@@ -95,13 +133,17 @@ export default function AdminDashboardPage() {
 
   async function handleCreateCounter(e) {
     e.preventDefault();
+    if (!cntForm.primary_service_id) {
+      setError("Please create an active service before adding a counter.");
+      return;
+    }
     setError("");
     try {
       await createOrganizationCounter(
         selectedOrgId,
         {
           name: cntForm.name,
-          primary_service_id: cntForm.primary_service_id || null,
+          primary_service_id: cntForm.primary_service_id,
           status: "closed",
         },
         accessToken
@@ -279,21 +321,28 @@ export default function AdminDashboardPage() {
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
             <select
+              required
               value={cntForm.primary_service_id}
               onChange={(e) =>
                 setCntForm({ ...cntForm, primary_service_id: e.target.value })
               }
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
+              disabled={services.length === 0}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white disabled:bg-slate-100"
             >
-              {services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
+              {services.length === 0 ? (
+                <option value="">No active services</option>
+              ) : (
+                services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))
+              )}
             </select>
             <button
               type="submit"
-              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800"
+              disabled={services.length === 0 || !cntForm.primary_service_id}
+              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800 disabled:opacity-50"
             >
               Add Counter
             </button>
@@ -418,6 +467,82 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Analytics &amp; Performance
+            </h2>
+            <p className="text-xs text-slate-500">
+              Today&apos;s summary and historical queue throughput.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={analyticsDays}
+              onChange={(e) => setAnalyticsDays(Number(e.target.value))}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value={7}>Last 7 days</option>
+              <option value={14}>Last 14 days</option>
+              <option value={30}>Last 30 days</option>
+            </select>
+            <button
+              type="button"
+              onClick={loadAnalytics}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <ErrorState message={analyticsError} onRetry={loadAnalytics} />
+
+        {analyticsSummary && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Total Tokens Today</div>
+              <div className="text-xl font-bold text-slate-900">
+                {analyticsSummary.total_tokens ?? 0}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Served Today</div>
+              <div className="text-xl font-bold text-emerald-700">
+                {analyticsSummary.served_tokens ?? 0}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Avg Wait (min)</div>
+              <div className="text-xl font-bold text-slate-900">
+                {analyticsSummary.avg_wait_minutes?.toFixed(1) ?? "0.0"}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Active Counters</div>
+              <div className="text-xl font-bold text-slate-900">
+                {analyticsSummary.active_counters ?? 0}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {historicalData.length > 0 && (
+          <div className="h-64 w-full pt-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={historicalData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Bar dataKey="served_count" name="Served" fill="#0f172a" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         )}
       </section>

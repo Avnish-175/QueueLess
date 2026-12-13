@@ -319,11 +319,29 @@ async def list_organization_members(
     ]
 
 
+async def _get_locked_organization(
+    db: AsyncSession, org_id: UUID
+) -> Organization:
+    """Lock the active Organization row to serialize membership mutations."""
+    result = await db.execute(
+        select(Organization)
+        .where(Organization.id == org_id, Organization.is_active.is_(True))
+        .with_for_update()
+    )
+    org = result.scalar_one_or_none()
+    if org is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found.",
+        )
+    return org
+
+
 async def add_staff_member_by_email(
     db: AsyncSession, org_id: UUID, email: str
 ) -> OrganizationMemberResponse:
     """Add an existing registered user as STAFF (or reactivate an inactive membership)."""
-    await get_organization_by_id(db, org_id)
+    await _get_locked_organization(db, org_id)
     normalized = normalize_email(email)
     user = (
         await db.execute(select(User).where(User.email == normalized))
@@ -369,7 +387,6 @@ async def add_staff_member_by_email(
             db.add(membership)
             await db.flush()
     except IntegrityError as exc:
-        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="User already has a membership in this organization.",
@@ -384,7 +401,7 @@ async def deactivate_organization_member(
     db: AsyncSession, org_id: UUID, target_user_id: UUID, actor_user_id: UUID
 ) -> OrganizationMemberResponse:
     """Deactivate an organization membership without deleting the underlying user."""
-    await get_organization_by_id(db, org_id)
+    await _get_locked_organization(db, org_id)
     row = (
         await db.execute(
             select(OrganizationMembership, User)
@@ -448,7 +465,7 @@ async def reactivate_organization_member(
     db: AsyncSession, org_id: UUID, target_user_id: UUID
 ) -> OrganizationMemberResponse:
     """Reactivate an inactive organization membership."""
-    await get_organization_by_id(db, org_id)
+    await _get_locked_organization(db, org_id)
     row = (
         await db.execute(
             select(OrganizationMembership, User)

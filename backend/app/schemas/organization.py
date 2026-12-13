@@ -95,4 +95,4 @@ class OrganizationMemberResponse(BaseModel):
     role: MembershipRole
     is_active: bool
     created_at: datetime
-    assigned_counters: list[AssignedCounterSummary] = []
+    assigned_counters: list[AssignedCounterSummary] = Field(default_factory=list)
