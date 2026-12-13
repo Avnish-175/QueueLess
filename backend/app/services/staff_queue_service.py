@@ -249,8 +249,12 @@ async def start_service(
             detail=f"Cannot start service for token in '{token.status.value}' status.",
         )
 
-    if token.counter_id is not None:
-        await _assert_counter_open_locked(db, token.counter_id, org_id, membership)
+    if token.counter_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Token is not assigned to a counter.",
+        )
+    await _assert_counter_open_locked(db, token.counter_id, org_id, membership)
 
     now = utc_now()
     previous_status = token.status.value
@@ -299,8 +303,12 @@ async def complete_service(
             detail=f"Cannot complete service for token in '{token.status.value}' status.",
         )
 
-    if token.counter_id is not None:
-        await _assert_counter_authorized(db, token.counter_id, org_id, membership)
+    if token.counter_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Token is not assigned to a counter.",
+        )
+    await _assert_counter_authorized(db, token.counter_id, org_id, membership)
 
     now = utc_now()
     previous_status = token.status.value
@@ -358,6 +366,19 @@ async def skip_token(
 
     if token.counter_id is not None:
         await _assert_counter_authorized(db, token.counter_id, org_id, membership)
+    elif membership.role != MembershipRole.ADMIN:
+        assigned_service_counter = await db.execute(
+            select(Counter.id).where(
+                Counter.organization_id == org_id,
+                Counter.primary_service_id == _queue.service_id,
+                Counter.assigned_staff_id == membership.user_id,
+            ).limit(1)
+        )
+        if assigned_service_counter.scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not assigned to a counter for this token's service.",
+            )
 
     previous_status = token.status.value
     token.status = TokenStatus.SKIPPED
@@ -412,8 +433,12 @@ async def recall_token(
             detail=f"Cannot recall token in '{token.status.value}' status.",
         )
 
-    if token.counter_id is not None:
-        await _assert_counter_open_locked(db, token.counter_id, org_id, membership)
+    if token.counter_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Token is not assigned to a counter.",
+        )
+    await _assert_counter_open_locked(db, token.counter_id, org_id, membership)
 
     token.called_at = utc_now()
     db.add(
