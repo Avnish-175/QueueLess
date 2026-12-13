@@ -1,7 +1,6 @@
 """Application configuration loaded from environment variables."""
 
 from pydantic import model_validator
-from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,18 +28,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
-    def validate_production_settings(self) -> "Settings":
-        if self.APP_ENV.lower() in {"production", "prod"}:
-            if self.SECRET_KEY.startswith("change-this") or len(self.SECRET_KEY) < 32:
-                raise ValueError(
-                    "SECRET_KEY must be a non-default value of at least 32 characters in production."
-                )
-            if self.DEBUG:
-                raise ValueError("DEBUG must be False in production.")
-        return self
-
-    @model_validator(mode="after")
-    def validate_production_security(self):
+    def validate_production_security(self) -> "Settings":
         """Reject development security defaults in production."""
         if self.APP_ENV.strip().lower() in {"production", "prod"}:
             secret_lower = self.SECRET_KEY.strip().lower()
@@ -50,10 +38,10 @@ class Settings(BaseSettings):
                 or any(marker in secret_lower for marker in placeholder_markers)
             ):
                 raise ValueError(
-                    "Production requires a SECRET_KEY of at least 32 characters."
+                    "Production requires a non-default SECRET_KEY of at least 32 characters."
                 )
             if self.DEBUG:
-                raise ValueError("DEBUG must be false in production.")
+                raise ValueError("DEBUG must be False in production.")
         return self
 
 
