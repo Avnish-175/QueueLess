@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_org_staff
 from app.db.session import get_db
 from app.models.organization import OrganizationMembership
-from app.schemas.staff_queue import StaffTokenResponse
+from app.schemas.staff_queue import StaffQueueSnapshotResponse, StaffTokenResponse
 from app.services import staff_queue_service
 
 router = APIRouter(
@@ -108,5 +108,22 @@ async def recall_token(
         db=db,
         org_id=org_id,
         token_id=token_id,
+        membership=membership,
+    )
+
+
+@router.get(
+    "/queue-snapshot",
+    response_model=StaffQueueSnapshotResponse,
+)
+async def get_queue_snapshot(
+    org_id: UUID,
+    membership: OrganizationMembership = Depends(require_org_staff),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get today's waiting queues and active tokens for assigned counters."""
+    return await staff_queue_service.get_staff_queue_snapshot(
+        db=db,
+        org_id=org_id,
         membership=membership,
     )
