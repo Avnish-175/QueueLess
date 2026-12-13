@@ -11,7 +11,11 @@
 - **Analytics & reporting:** Staff can access daily queue summaries; administrators can view daily trends for up to 90 days through the admin dashboard.
 - **Controlled AI assistant (Phase 8A):** Local Ollama/Qwen chat with allow-listed read-only tools and explicit five-minute approval requests for queue mutations. The backend model has no direct database access.
 
-## Current Integration Notes\n- The staff console receives live counter events, but a persisted initial active-token/queue snapshot endpoint is still needed to restore current tokens after a page refresh and show the full waiting list.\n- Staff membership creation and organization staff-directory listing are not yet implemented.\n\n## Technology Stack
+## Current Integration Notes
+- The staff console loads an initial queue snapshot, restores active called/serving tokens after refresh, and displays the first 20 waiting tokens per service queue.
+- Staff membership creation and organization staff-directory listing are not yet implemented.
+
+## Technology Stack
 ### Frontend
 - React + Vite (JavaScript and JSX only; no TypeScript)
 - Tailwind CSS
