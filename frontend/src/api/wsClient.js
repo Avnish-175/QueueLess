@@ -1,23 +1,19 @@
 const DEFAULT_WS_BASE_URL = "ws://localhost:8000/api/v1/ws";
 const INITIAL_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30000;
+const NON_RETRYABLE_CLOSE_CODES = new Set([4001, 4003]);
 
-/**
- * Reusable WebSocket client with initial JWT auth message,
- * duplicate-connection prevention, and bounded exponential backoff.
- */
+/** Authenticated WebSocket client with bounded reconnect and terminal auth failures. */
 export function createQueueSocket({ path, getToken, onEvent, onStatusChange }) {
   let socket = null;
   let retryDelay = INITIAL_RETRY_MS;
   let retryTimer = null;
   let manuallyClosed = false;
-
+  let terminalFailure = false;
   const baseUrl = import.meta.env.VITE_WS_BASE_URL || DEFAULT_WS_BASE_URL;
 
   function notifyStatus(status) {
-    if (typeof onStatusChange === "function") {
-      onStatusChange(status);
-    }
+    if (typeof onStatusChange === "function") onStatusChange(status);
   }
 
   function clearRetryTimer() {
@@ -28,9 +24,7 @@ export function createQueueSocket({ path, getToken, onEvent, onStatusChange }) {
   }
 
   function scheduleReconnect() {
-    if (manuallyClosed || retryTimer !== null) {
-      return;
-    }
+    if (manuallyClosed || terminalFailure || retryTimer !== null) return;
     notifyStatus("reconnecting");
     retryTimer = setTimeout(() => {
       retryTimer = null;
@@ -40,67 +34,64 @@ export function createQueueSocket({ path, getToken, onEvent, onStatusChange }) {
   }
 
   function connect() {
-    if (
-      socket &&
-      (socket.readyState === WebSocket.OPEN ||
-        socket.readyState === WebSocket.CONNECTING)
-    ) {
-      return;
-    }
-
+    if (terminalFailure || (socket && (
+      socket.readyState === WebSocket.OPEN ||
+      socket.readyState === WebSocket.CONNECTING
+    ))) return;
     const token = typeof getToken === "function" ? getToken() : null;
     if (!token) {
       notifyStatus("disconnected");
       return;
     }
-
     manuallyClosed = false;
     clearRetryTimer();
     notifyStatus("connecting");
+    const currentSocket = new WebSocket(`${baseUrl}${path}`);
+    socket = currentSocket;
 
-    socket = new WebSocket(`${baseUrl}${path}`);
-
-    socket.onopen = () => {
-      retryDelay = INITIAL_RETRY_MS;
-      socket.send(JSON.stringify({ type: "auth", token }));
+    currentSocket.onopen = () => {
+      currentSocket.send(JSON.stringify({ type: "auth", token }));
       notifyStatus("connected");
     };
-
-    socket.onmessage = (event) => {
+    currentSocket.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data);
-        if (parsed && typeof parsed === "object" && typeof onEvent === "function") {
-          onEvent(parsed);
-        }
+        if (parsed && typeof parsed === "object" && typeof onEvent === "function") onEvent(parsed);
       } catch {
-        // Ignore malformed JSON frames safely.
+        // Ignore malformed JSON frames.
       }
     };
-
-    socket.onclose = () => {
-      socket = null;
+    currentSocket.onclose = (event) => {
+      if (socket === currentSocket) socket = null;
       notifyStatus("disconnected");
-      if (!manuallyClosed) {
-        scheduleReconnect();
+      if (NON_RETRYABLE_CLOSE_CODES.has(event.code)) {
+        terminalFailure = true;
+        notifyStatus(event.code === 4001 ? "authentication_failed" : "forbidden");
+        return;
       }
+      if (!manuallyClosed) scheduleReconnect();
     };
-
-    socket.onerror = () => {
-      if (socket) {
-        socket.close();
-      }
-    };
+    currentSocket.onerror = () => currentSocket.close();
   }
 
   function disconnect() {
     manuallyClosed = true;
+    terminalFailure = false;
     clearRetryTimer();
     if (socket) {
-      socket.close();
+      const currentSocket = socket;
       socket = null;
+      currentSocket.close();
     }
     notifyStatus("disconnected");
   }
 
-  return { connect, disconnect };
+  function reconnect() {
+    terminalFailure = false;
+    manuallyClosed = false;
+    retryDelay = INITIAL_RETRY_MS;
+    connect();
+  }
+
+  return { connect, disconnect, reconnect };
 }
