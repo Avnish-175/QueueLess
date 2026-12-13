@@ -10,11 +10,12 @@ PostgreSQL is the **single source of truth** for all persistent application stat
 User 1---* OrganizationMembership *---1 Organization
 Organization 1---* Service 1---* Queue 1---* QueueToken
 Organization 1---* Counter
-Service *---* Counter (via CounterService or primary service_id)
+Service 1---* Counter (one primary service per counter in the initial implementation)
 QueueToken 1---* QueueEvent
 QueueToken 1---0..1 ServiceSession
 QueueToken 1---* PredictionRecord
 User 1---* Notification
+User 1---* RefreshSession
 ```
 
 ---
@@ -28,7 +29,7 @@ Stores all platform accounts (customers, staff, administrators).
 - `password_hash` (String, Not Null)
 - `full_name` (String, Not Null)
 - `phone` (String, Nullable)
-- `global_role` (Enum: `customer`, `staff`, `admin`, Default: `customer`)
+- Staff/admin permissions are not stored as global user roles. They come exclusively from active `OrganizationMembership` records; ordinary accounts act as customers outside an organization.
 - `is_active` (Boolean, Default: `true`)
 - `created_at`, `updated_at` (Timestamp)
 
