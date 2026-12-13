@@ -29,12 +29,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
-    def validate_production_secret(self) -> "Settings":
-        if (
-            self.APP_ENV.lower() == "production"
-            and self.SECRET_KEY.startswith("change-this")
-        ):
-            raise ValueError("SECRET_KEY must be changed in production.")
+    def validate_production_settings(self) -> "Settings":
+        if self.APP_ENV.lower() in {"production", "prod"}:
+            if self.SECRET_KEY.startswith("change-this") or len(self.SECRET_KEY) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be a non-default value of at least 32 characters in production."
+                )
+            if self.DEBUG:
+                raise ValueError("DEBUG must be False in production.")
         return self
 
     @model_validator(mode="after")

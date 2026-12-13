@@ -1,5 +1,6 @@
 """Transaction-safe queue engine and customer token operations."""
 
+from bisect import bisect_left
 from datetime import date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -277,7 +278,7 @@ async def get_my_active_tokens(
     for token, queue, service in rows:
         if token.status == TokenStatus.WAITING:
             nums = waiting_numbers_by_queue.get(queue.id, [])
-            pos = 1 + sum(1 for n in nums if n < token.token_number)
+            pos = 1 + bisect_left(nums, token.token_number)
         else:
             pos = None
         results.append(
