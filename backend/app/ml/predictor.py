@@ -1,4 +1,4 @@
-"""Wait-time prediction service with org-isolated joblib loading and fallback."""
+"""Wait-time prediction service with org-isolated ML and remaining-wait fallback."""
 
 from datetime import timedelta
 from uuid import UUID
@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.base import utc_now
 from app.models.organization import Counter, CounterStatus, OrganizationMembership, Service
 from app.models.queue import Queue, QueueToken, TokenStatus
-from app.ml.features import FEATURE_COLUMNS, extract_live_features
+from app.ml.features import (
+    FEATURE_COLUMNS,
+    count_current_waiting_ahead,
+    extract_live_features,
+)
 from app.ml.trainer import get_model_path
 
 
@@ -22,7 +26,11 @@ def _load_artifact(organization_id: UUID) -> dict | None:
         return None
     try:
         artifact = joblib.load(path)
-        if isinstance(artifact, dict) and "model" in artifact:
+        if (
+            isinstance(artifact, dict)
+            and "model" in artifact
+            and artifact.get("feature_columns") == FEATURE_COLUMNS
+        ):
             return artifact
     except Exception:
         return None
@@ -32,7 +40,7 @@ def _load_artifact(organization_id: UUID) -> dict | None:
 async def predict_token_wait_time(
     db: AsyncSession, token_id: UUID, requester_id: UUID
 ) -> dict:
-    """Predict waiting time in minutes for an active token (owner or org staff/admin)."""
+    """Return estimated remaining time until service starts."""
     row = (
         await db.execute(
             select(QueueToken, Queue, Service)
@@ -42,10 +50,7 @@ async def predict_token_wait_time(
         )
     ).one_or_none()
     if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Token not found.",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token not found.")
 
     token, queue, service = row
     if token.customer_id != requester_id:
@@ -97,20 +102,28 @@ async def predict_token_wait_time(
 
     features = await extract_live_features(db, token, queue, service)
     artifact = _load_artifact(queue.organization_id)
+    elapsed_minutes = max(0.0, (now - token.joined_at).total_seconds() / 60.0)
 
     if artifact is not None:
-        model = artifact["model"]
-        X = pd.DataFrame(
-            [[features[col] for col in FEATURE_COLUMNS]], columns=FEATURE_COLUMNS
+        model_input = pd.DataFrame(
+            [[features[column] for column in FEATURE_COLUMNS]],
+            columns=FEATURE_COLUMNS,
         )
-        pred_minutes = max(0.0, float(model.predict(X)[0]))
+        predicted_total_wait = max(
+            0.0, float(artifact["model"].predict(model_input)[0])
+        )
+        pred_minutes = max(0.0, predicted_total_wait - elapsed_minutes)
         mae = float(artifact.get("validation_metrics", {}).get("mae", 2.0))
         low = max(0.0, round(pred_minutes - mae, 1))
         high = round(pred_minutes + mae, 1)
         source = "ml_model"
         model_version = artifact.get("model_version", "unknown")
-        uncertainty_note = "Approximate validation-error band (±1 validation MAE); not a calibrated confidence interval."
+        uncertainty_note = (
+            "Approximate remaining-wait band: total-wait validation MAE is "
+            "subtracted from the join-time prediction; not a calibrated interval."
+        )
     else:
+        current_ahead = await count_current_waiting_ahead(db, token)
         open_counters = (
             await db.execute(
                 select(func.count(Counter.id)).where(
@@ -120,23 +133,27 @@ async def predict_token_wait_time(
                 )
             )
         ).scalar_one()
+        historical_avg = features["hist_avg_duration_minutes"]
         pred_minutes = max(
-            0.0, float(features["queue_workload"]) / max(open_counters, 1)
+            0.0,
+            (float(current_ahead) * historical_avg) / max(open_counters, 1),
         )
         low = max(0.0, round(pred_minutes * 0.75, 1))
         high = round(pred_minutes * 1.25, 1)
         source = "fallback_estimate"
         model_version = None
-        uncertainty_note = "Heuristic ±25% band based on queue workload and current open counters."
+        uncertainty_note = (
+            "Heuristic remaining-wait estimate using current waiting/called "
+            "tokens, historical service duration, and currently open counters; "
+            "the ±25% band is approximate, not statistically calibrated."
+        )
 
-    est_rounded = round(pred_minutes, 1)
-    expected_start = now + timedelta(minutes=pred_minutes)
-
+    rounded = round(pred_minutes, 1)
     return {
         "token_id": token.id,
         "token_code": token.token_code,
-        "estimated_wait_minutes": est_rounded,
-        "expected_service_start_at": expected_start,
+        "estimated_wait_minutes": rounded,
+        "expected_service_start_at": now + timedelta(minutes=pred_minutes),
         "uncertainty_range_minutes": [low, high],
         "uncertainty_note": uncertainty_note,
         "source": source,
