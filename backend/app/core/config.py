@@ -1,5 +1,6 @@
 """Application configuration loaded from environment variables."""
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +9,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
 
+    # Development-only fallback. Production requires an externally supplied key.
     SECRET_KEY: str = "change-this-in-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
@@ -19,6 +21,21 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        """Reject development security defaults in production."""
+        if self.APP_ENV.strip().lower() in {"production", "prod"}:
+            if (
+                self.SECRET_KEY == "change-this-in-production"
+                or len(self.SECRET_KEY) < 32
+            ):
+                raise ValueError(
+                    "Production requires a SECRET_KEY of at least 32 characters."
+                )
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false in production.")
+        return self
 
 
 settings = Settings()
