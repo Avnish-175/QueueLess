@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   createOrganizationCounter,
   createOrganizationService,
+  fetchAnalyticsSummary,
+  fetchHistoricalAnalytics,
   fetchOrganizationCounters,
   fetchOrganizationServices,
   retrainOrgModel,
@@ -11,6 +23,20 @@ import LoadingState from "../components/common/LoadingState.jsx";
 import StatusBadge from "../components/common/StatusBadge.jsx";
 import { useAuth } from "../context/index.js";
 
+function toDateInput(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function MetricCard({ label, value, detail }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <p className="text-xs font-medium text-slate-500">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-slate-900">{value ?? "—"}</p>
+      {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
+    </div>
+  );
+}
+
 export default function AdminDashboardPage() {
   const { accessToken, adminMemberships } = useAuth();
   const [selectedOrgId, setSelectedOrgId] = useState(
@@ -18,8 +44,18 @@ export default function AdminDashboardPage() {
   );
   const [services, setServices] = useState([]);
   const [counters, setCounters] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [historical, setHistorical] = useState([]);
+  const [dateRange, setDateRange] = useState(() => {
+    const today = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - 29);
+    return { from: toDateInput(from), to: toDateInput(today) };
+  });
   const [loading, setLoading] = useState(true);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [analyticsError, setAnalyticsError] = useState("");
   const [retrainResult, setRetrainResult] = useState(null);
   const [retraining, setRetraining] = useState(false);
 
@@ -38,6 +74,7 @@ export default function AdminDashboardPage() {
       setLoading(false);
       return;
     }
+    setLoading(true);
     setError("");
     try {
       const [svcs, cnts] = await Promise.all([
@@ -46,19 +83,52 @@ export default function AdminDashboardPage() {
       ]);
       setServices(svcs || []);
       setCounters(cnts || []);
-      if (svcs?.length > 0 && !cntForm.primary_service_id) {
-        setCntForm((prev) => ({ ...prev, primary_service_id: svcs[0].id }));
-      }
+      setCntForm((prev) => ({
+        ...prev,
+        primary_service_id:
+          (svcs || []).some((service) => service.id === prev.primary_service_id)
+            ? prev.primary_service_id
+            : svcs?.[0]?.id || "",
+      }));
     } catch (err) {
       setError(err.message || "Failed to load admin portal.");
     } finally {
       setLoading(false);
     }
-  }, [selectedOrgId, accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedOrgId, accessToken]);
+
+  const loadAnalytics = useCallback(async () => {
+    if (!selectedOrgId) return;
+    setAnalyticsLoading(true);
+    setAnalyticsError("");
+    try {
+      const [todaySummary, history] = await Promise.all([
+        fetchAnalyticsSummary(selectedOrgId, accessToken),
+        fetchHistoricalAnalytics(
+          selectedOrgId,
+          dateRange.from,
+          dateRange.to,
+          accessToken
+        ),
+      ]);
+      setSummary(todaySummary);
+      setHistorical(history?.days || []);
+    } catch (err) {
+      setAnalyticsError(err.message || "Unable to load organization analytics.");
+      setSummary(null);
+      setHistorical([]);
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [selectedOrgId, accessToken, dateRange.from, dateRange.to]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
 
   async function handleCreateService(e) {
     e.preventDefault();
@@ -81,13 +151,17 @@ export default function AdminDashboardPage() {
 
   async function handleCreateCounter(e) {
     e.preventDefault();
+    if (!cntForm.primary_service_id) {
+      setError("Create an active service before adding a counter.");
+      return;
+    }
     setError("");
     try {
       await createOrganizationCounter(
         selectedOrgId,
         {
           name: cntForm.name,
-          primary_service_id: cntForm.primary_service_id || null,
+          primary_service_id: cntForm.primary_service_id,
           status: "closed",
         },
         accessToken
@@ -116,13 +190,21 @@ export default function AdminDashboardPage() {
     return <LoadingState message="Loading admin portal..." />;
   }
 
+  const chartData = historical.map((point) => ({
+    ...point,
+    day: new Date(`${point.date}T00:00:00`).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    }),
+  }));
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Admin Portal</h1>
           <p className="text-sm text-slate-500">
-            Manage organization services, counters, and ML wait-time models.
+            Manage services, counters, analytics, and ML wait-time models.
           </p>
         </div>
         {adminMemberships.length > 1 && (
@@ -142,6 +224,90 @@ export default function AdminDashboardPage() {
 
       <ErrorState message={error} onRetry={loadData} />
 
+      <section className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Today's Analytics</h2>
+            <p className="text-xs text-slate-500">
+              Organization-local daily queue and counter metrics.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadAnalytics}
+            disabled={analyticsLoading}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {analyticsLoading ? "Refreshing..." : "Refresh Analytics"}
+          </button>
+        </div>
+        <ErrorState message={analyticsError} onRetry={loadAnalytics} />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <MetricCard label="Total Tokens" value={summary?.total_tokens} />
+          <MetricCard label="Waiting" value={summary?.waiting} />
+          <MetricCard label="Currently Serving" value={summary?.serving} />
+          <MetricCard label="Served" value={summary?.served} />
+          <MetricCard label="Average Wait" value={summary?.average_wait_minutes == null ? "—" : `${summary.average_wait_minutes} min`} />
+          <MetricCard label="Average Service" value={summary?.average_service_minutes == null ? "—" : `${summary.average_service_minutes} min`} />
+          <MetricCard label="Open Counters" value={summary ? `${summary.active_counters}/${summary.total_counters}` : "—"} />
+          <MetricCard label="Cancelled / Skipped" value={summary ? `${summary.cancelled} / ${summary.skipped}` : "—"} />
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Historical Performance</h2>
+            <p className="text-xs text-slate-500">
+              Daily token volume and completed service outcomes (maximum 90 days).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs text-slate-600">
+              From
+              <input
+                type="date"
+                value={dateRange.from}
+                max={dateRange.to}
+                onChange={(e) => setDateRange((prev) => ({ ...prev, from: e.target.value }))}
+                className="mt-1 block rounded-lg border border-slate-300 px-2 py-1.5"
+              />
+            </label>
+            <label className="text-xs text-slate-600">
+              To
+              <input
+                type="date"
+                value={dateRange.to}
+                min={dateRange.from}
+                max={toDateInput(new Date())}
+                onChange={(e) => setDateRange((prev) => ({ ...prev, to: e.target.value }))}
+                className="mt-1 block rounded-lg border border-slate-300 px-2 py-1.5"
+              />
+            </label>
+          </div>
+        </div>
+        {analyticsLoading ? (
+          <LoadingState message="Loading historical analytics..." />
+        ) : chartData.length === 0 ? (
+          <p className="py-10 text-center text-sm text-slate-500">No historical data for this date range.</p>
+        ) : (
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="day" minTickGap={24} />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Legend />
+                <Line type="monotone" dataKey="total_tokens" name="Total Tokens" stroke="#334155" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="served" name="Served" stroke="#059669" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="skipped" name="Skipped" stroke="#d97706" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
           <h2 className="text-base font-semibold text-slate-900">Services</h2>
@@ -160,31 +326,24 @@ export default function AdminDashboardPage() {
               maxLength={10}
               placeholder="Prefix (e.g. GC)"
               value={svcForm.code_prefix}
-              onChange={(e) =>
-                setSvcForm({ ...svcForm, code_prefix: e.target.value })
-              }
+              onChange={(e) => setSvcForm({ ...svcForm, code_prefix: e.target.value })}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
-            <button
-              type="submit"
-              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800"
-            >
+            <button type="submit" className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800">
               Add Service
             </button>
           </form>
-
           <div className="divide-y divide-slate-100 text-sm">
-            {services.map((s) => (
-              <div key={s.id} className="py-2 flex items-center justify-between">
+            {services.map((service) => (
+              <div key={service.id} className="py-2 flex items-center justify-between">
                 <div>
-                  <span className="font-medium text-slate-900">{s.name}</span>{" "}
-                  <span className="text-xs text-slate-400">({s.code_prefix})</span>
+                  <span className="font-medium text-slate-900">{service.name}</span>{" "}
+                  <span className="text-xs text-slate-400">({service.code_prefix})</span>
                 </div>
-                <span className="text-xs text-slate-500">
-                  ~{s.estimated_service_minutes} min
-                </span>
+                <span className="text-xs text-slate-500">~{service.estimated_service_minutes} min</span>
               </div>
             ))}
+            {services.length === 0 && <p className="py-3 text-xs text-slate-500">No active services yet.</p>}
           </div>
         </section>
 
@@ -200,57 +359,53 @@ export default function AdminDashboardPage() {
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
             <select
+              required
               value={cntForm.primary_service_id}
-              onChange={(e) =>
-                setCntForm({ ...cntForm, primary_service_id: e.target.value })
-              }
+              onChange={(e) => setCntForm({ ...cntForm, primary_service_id: e.target.value })}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
             >
-              {services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
+              <option value="" disabled>Select service</option>
+              {services.map((service) => (
+                <option key={service.id} value={service.id}>{service.name}</option>
               ))}
             </select>
             <button
               type="submit"
-              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800"
+              disabled={services.length === 0}
+              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800 disabled:opacity-50"
             >
               Add Counter
             </button>
           </form>
-
           <div className="divide-y divide-slate-100 text-sm">
-            {counters.map((c) => (
-              <div key={c.id} className="py-2 flex items-center justify-between">
-                <span className="font-medium text-slate-900">{c.name}</span>
-                <StatusBadge status={c.status} />
+            {counters.map((counter) => (
+              <div key={counter.id} className="py-2 flex items-center justify-between">
+                <span className="font-medium text-slate-900">{counter.name}</span>
+                <StatusBadge status={counter.status} />
               </div>
             ))}
+            {counters.length === 0 && <p className="py-3 text-xs text-slate-500">No counters configured.</p>}
           </div>
         </section>
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              ML Wait-Time Model
-            </h2>
+            <h2 className="text-base font-semibold text-slate-900">ML Wait-Time Model</h2>
             <p className="text-xs text-slate-500">
-              Retrain this organization&apos;s scikit-learn model from completed tokens.
+              Retrain this organization's scikit-learn model from completed tokens.
             </p>
           </div>
           <button
             type="button"
-            disabled={retraining}
+            disabled={retraining || !selectedOrgId}
             onClick={handleRetrain}
             className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50"
           >
             {retraining ? "Retraining..." : "Retrain Model"}
           </button>
         </div>
-
         {retrainResult && (
           <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
             {retrainResult.trained ? (
