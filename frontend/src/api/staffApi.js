@@ -34,3 +34,10 @@ export function recallToken(orgId, tokenId, token) {
     token,
   });
 }
+
+export function fetchStaffQueueSnapshot(orgId, token) {
+  return apiRequest(`/organizations/${orgId}/queue-snapshot`, {
+    method: "GET",
+    token,
+  });
+}
