@@ -14,6 +14,7 @@ from app.models.organization import Counter, CounterStatus, OrganizationMembersh
 from app.models.queue import Queue, QueueToken, TokenStatus
 from app.ml.features import (
     FEATURE_COLUMNS,
+    FEATURE_SCHEMA_VERSION,
     count_current_waiting_ahead,
     extract_live_features,
 )
@@ -30,6 +31,7 @@ def _load_artifact(organization_id: UUID) -> dict | None:
             isinstance(artifact, dict)
             and "model" in artifact
             and artifact.get("feature_columns") == FEATURE_COLUMNS
+            and artifact.get("feature_schema_version") == FEATURE_SCHEMA_VERSION
         ):
             return artifact
     except Exception:
