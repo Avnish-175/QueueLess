@@ -1,0 +1,79 @@
+# QueueLess — API Design & Contracts
+
+All REST endpoints are versioned under `/api/v1` and use JSON request/response bodies.
+
+## 1. Conventions
+
+- **Authentication:** Bearer JWT (`Authorization: Bearer <access_token>`).
+- **Error Format:** Standard JSON envelope:
+  ```json
+  {
+    "detail": "Human-readable error message",
+    "code": "QUEUE_CLOSED"
+  }
+  ```
+- **Authorization Scopes:**
+  - `Public`: Unauthenticated access.
+  - `Customer`: Authenticated user (`customer`, `staff`, or `admin`).
+  - `Staff`: User with `staff` or `admin` membership in the target `organization_id`.
+  - `Admin`: User with `admin` membership in the target `organization_id`.
+
+---
+
+## 2. Planned Endpoint Groups
+
+### 2.1 Authentication (`/api/v1/auth`)
+- `POST /auth/register` — Register a new customer account (`Public`).
+- `POST /auth/login` — Authenticate and receive access + refresh tokens (`Public`).
+- `POST /auth/refresh` — Refresh an expired access token (`Public` with refresh token).
+- `POST /auth/logout` — Revoke current session/refresh token (`Customer`).
+
+### 2.2 Users & Profiles (`/api/v1/users`)
+- `GET /users/me` — Get current authenticated user profile and memberships (`Customer`).
+- `PATCH /users/me` — Update profile details (`Customer`).
+
+### 2.3 Organizations (`/api/v1/organizations`)
+- `GET /organizations` — List active public organizations (`Public` / `Customer`).
+- `GET /organizations/{org_id}` — Get organization details (`Public` / `Customer`).
+- `POST /organizations` — Create an organization (`Admin`).
+- `PATCH /organizations/{org_id}` — Update organization settings (`Admin`).
+- `POST /organizations/{org_id}/staff` — Assign staff/admin membership (`Admin`).
+
+### 2.4 Services (`/api/v1/organizations/{org_id}/services`)
+- `GET /organizations/{org_id}/services` — List services for an organization (`Public` / `Customer`).
+- `POST /organizations/{org_id}/services` — Create a new service (`Admin`).
+- `PATCH /organizations/{org_id}/services/{service_id}` — Update service (`Admin`).
+
+### 2.5 Counters (`/api/v1/organizations/{org_id}/counters`)
+- `GET /organizations/{org_id}/counters` — List counters and their statuses (`Staff`).
+- `POST /organizations/{org_id}/counters` — Create a counter (`Admin`).
+- `PATCH /organizations/{org_id}/counters/{counter_id}/status` — Open, pause, or close a counter (`Staff`).
+
+### 2.6 Queue Joining & Token Management (`/api/v1/queues`)
+- `GET /queues/{queue_id}` — Get live queue summary (waiting count, current token) (`Customer`).
+- `POST /queues/{queue_id}/tokens` — Join a queue and receive a digital token (`Customer`).
+- `GET /tokens/me` — List current user's active and recent tokens (`Customer`).
+- `GET /tokens/{token_id}` — Get token details, live position, and estimated wait time (`Customer` owner or `Staff`).
+- `POST /tokens/{token_id}/cancel` — Cancel an active `waiting` token (`Customer` owner).
+
+### 2.7 Staff Queue Operations (`/api/v1/staff/queues`)
+- `GET /staff/queues/{queue_id}/tokens` — View active waiting/called/skipped tokens (`Staff`).
+- `POST /staff/queues/{queue_id}/call-next` — Call the next waiting token to a counter (`Staff`).
+- `POST /staff/tokens/{token_id}/serve` — Mark a called/serving token as `served` (`Staff`).
+- `POST /staff/tokens/{token_id}/skip` — Mark a called token as `skipped` (`Staff`).
+- `POST /staff/tokens/{token_id}/recall` — Recall a `skipped` or `called` token (`Staff`).
+
+### 2.8 Notifications (`/api/v1/notifications`)
+- `GET /notifications` — List notifications for the authenticated user (`Customer`).
+- `PATCH /notifications/{notification_id}/read` — Mark a notification as read (`Customer` owner).
+
+### 2.9 Analytics (`/api/v1/organizations/{org_id}/analytics`)
+- `GET /organizations/{org_id}/analytics/summary` — Today's throughput, average wait time, active counters (`Staff` / `Admin`).
+- `GET /organizations/{org_id}/analytics/historical` — Time-series metrics for Recharts dashboards (`Admin`).
+
+### 2.10 ML Predictions (`/api/v1/predictions`)
+- `GET /predictions/tokens/{token_id}` — Get ML-predicted wait time for a token (`Customer` owner or `Staff`).
+- `POST /predictions/retrain` — Trigger model retraining from historical `ServiceSession` data (`Admin`).
+
+### 2.11 AI Assistant (`/api/v1/ai`)
+- `POST /ai/chat` — Send a natural-language query to the QueueLess AI assistant; executes authorized backend tools on behalf of the authenticated user (`Customer` / `Staff` / `Admin`).
