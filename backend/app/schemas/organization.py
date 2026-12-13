@@ -52,7 +52,7 @@ class ServiceResponse(BaseModel):
 
 class CounterCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
-    primary_service_id: UUID | None = None
+    primary_service_id: UUID
     status: CounterStatus = CounterStatus.CLOSED
     assigned_staff_id: UUID | None = None
 
@@ -70,7 +70,7 @@ class CounterResponse(BaseModel):
 
     id: UUID
     organization_id: UUID
-    primary_service_id: UUID | None
+    primary_service_id: UUID
     name: str
     status: CounterStatus
     assigned_staff_id: UUID | None
