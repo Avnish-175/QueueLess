@@ -337,7 +337,7 @@ async def complete_service(
         organization_id=org_id,
         queue_id=token.queue_id,
         notify_token=False,
-        data={"token_id": str(token.id)},
+        data={"status": "queue_updated"},
     )
     return token
 
@@ -381,14 +381,18 @@ async def skip_token(
         organization_id=org_id,
         queue_id=token.queue_id,
         token_id=token.id,
-        data={"token_code": token.token_code, "status": token.status.value},
+        data={
+            "token_code": token.token_code,
+            "status": token.status.value,
+            "counter_id": str(token.counter_id) if token.counter_id else None,
+        },
     )
     await publish_queue_event(
         event_type="queue_updated",
         organization_id=org_id,
         queue_id=token.queue_id,
         notify_token=False,
-        data={"token_id": str(token.id)},
+        data={"status": "queue_updated"},
     )
     await publish_waiting_positions(db, token.queue_id, org_id)
     return token
@@ -431,6 +435,10 @@ async def recall_token(
         organization_id=org_id,
         queue_id=token.queue_id,
         token_id=token.id,
-        data={"token_code": token.token_code, "status": token.status.value},
+        data={
+            "token_code": token.token_code,
+            "status": token.status.value,
+            "counter_id": str(token.counter_id) if token.counter_id else None,
+        },
     )
     return token
