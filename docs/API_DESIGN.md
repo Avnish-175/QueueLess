@@ -72,7 +72,7 @@ All REST endpoints are versioned under `/api/v1` and use JSON request/response b
 - `GET /organizations/{org_id}/analytics/historical` — Time-series metrics for Recharts dashboards (`Admin`).
 
 ### 2.10 ML Predictions (`/api/v1/predictions` — Implemented in Phase 6)
-- `GET /predictions/tokens/{token_id}` — Get ML-predicted waiting time (in minutes), `expected_service_start_at`, `uncertainty_range_minutes`, `source` (`ml_model` | `fallback_estimate`), and `model_version` (`Customer` owner or active `Staff`/`Admin`).
+- `GET /predictions/tokens/{token_id}` — Estimate **remaining** minutes until service starts. The ML model predicts total wait from `joined_at` using join-time features, then subtracts elapsed time; the heuristic fallback uses current waiting/called tokens and currently open counters. Returns `expected_service_start_at`, an approximate `uncertainty_range_minutes`, `source` (`ml_model`, `fallback_estimate`, `token_called`, or `already_serving`), and `model_version` (`Customer` owner or active `Staff`/`Admin`).
 - `POST /predictions/organizations/{org_id}/retrain` — Trigger supervised model retraining from completed PostgreSQL `QueueToken` records (`Admin`).
 
 ### 2.11 AI Assistant (`/api/v1/ai`)
