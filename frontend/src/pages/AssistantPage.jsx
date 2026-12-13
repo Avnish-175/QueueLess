@@ -206,7 +206,7 @@ export default function AssistantPage({ getToken }) {
           <div className="space-y-3">
             {approvals.map((approval) => (
               <ApprovalCard
-                key={approval.id}
+                key={approval.id || approval.approval_id}
                 approval={approval}
                 onResolve={handleResolveApproval}
               />
