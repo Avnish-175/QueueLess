@@ -34,16 +34,12 @@
 - Persistent five-minute approval workflow for queue mutations, membership revalidation, and single-use resolution.
 - Phase 8B frontend chat interface and approval controls implemented.
 
-## Phase 9: Frontend Portals & Integration (Implemented in Phase 9 / 9.2; runtime verification pending)
-- Role-aware authentication (`AuthContext`, `ProtectedRoute`, `LoginPage`, `RegisterPage`).
-- Customer Portal (`/customer`, `/customer/tokens/:tokenId`), Staff Console (`/staff`), Admin Portal (`/admin` with service, counter, staff management, and ML retraining), and AI Assistant (`/assistant`).
-
 ## Phase 9: Frontend Portals & Integration (Implemented; runtime verification pending)
-- Customer organization/service discovery, queue joining, token tracking, cancellation, and ML wait-time display.
-- Staff counter operations with organization WebSocket updates, assigned-counter authorization, initial queue snapshot, active-token restoration, and waiting-token lists.
-- Admin service/counter creation, organization-scoped ML retraining, daily analytics, and historical charts.
-- Authentication context with refresh-token rotation and responsive React + Tailwind UI.
-- Remaining integration gaps: staff directory/membership provisioning UI and runtime end-to-end verification.
+- Role-aware authentication with access/refresh token handling and protected routes.
+- Customer portal: organization/service discovery, queue joining, token tracking, cancellation, WebSocket updates, and remaining-wait predictions.
+- Staff console: assigned-counter operations, organization WebSocket updates, initial queue snapshot, active-token restoration, and waiting-token lists.
+- Admin portal: service/counter management, staff directory and membership provisioning, counter assignments, ML retraining, daily analytics, and historical charts.
+- AI assistant chat and explicit approval/rejection interface integrated with backend endpoints.
 
 ## Phase 10: Security, Optimization & Portfolio Readiness
 - Review authorization, query performance, error handling, and documentation.
