@@ -8,7 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import utc_now
-from app.models.organization import Counter, CounterStatus, Organization
+from app.models.organization import (
+    Counter,
+    CounterStatus,
+    MembershipRole,
+    Organization,
+    OrganizationMembership,
+)
 from app.models.queue import (
     Queue,
     QueueEvent,
@@ -43,9 +49,12 @@ async def _get_locked_org_token(
 
 
 async def _assert_counter_open_locked(
-    db: AsyncSession, counter_id: UUID, org_id: UUID
+    db: AsyncSession,
+    counter_id: UUID,
+    org_id: UUID,
+    membership: OrganizationMembership,
 ) -> Counter:
-    """Lock a counter row and verify it is open."""
+    """Lock a counter row, verify staff authorization, and verify it is open."""
     result = await db.execute(
         select(Counter)
         .where(Counter.id == counter_id, Counter.organization_id == org_id)
@@ -57,6 +66,14 @@ async def _assert_counter_open_locked(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Counter not found in this organization.",
         )
+    if (
+        membership.role != MembershipRole.ADMIN
+        and counter.assigned_staff_id != membership.user_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not assigned to operate this counter.",
+        )
     if counter.status != CounterStatus.OPEN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -65,11 +82,36 @@ async def _assert_counter_open_locked(
     return counter
 
 
+async def _assert_counter_authorized(
+    db: AsyncSession,
+    counter_id: UUID,
+    org_id: UUID,
+    membership: OrganizationMembership,
+) -> None:
+    """Verify staff is authorized to operate the token's assigned counter."""
+    if membership.role == MembershipRole.ADMIN:
+        return
+    result = await db.execute(
+        select(Counter.assigned_staff_id).where(
+            Counter.id == counter_id, Counter.organization_id == org_id
+        )
+    )
+    assigned_staff_id = result.scalar_one_or_none()
+    if assigned_staff_id != membership.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not assigned to operate this counter.",
+        )
+
+
 async def call_next_token(
-    db: AsyncSession, org_id: UUID, counter_id: UUID, staff_user_id: UUID
+    db: AsyncSession,
+    org_id: UUID,
+    counter_id: UUID,
+    membership: OrganizationMembership,
 ) -> QueueToken:
     """Atomically call the next waiting token for the counter's primary service."""
-    counter = await _assert_counter_open_locked(db, counter_id, org_id)
+    counter = await _assert_counter_open_locked(db, counter_id, org_id, membership)
     if counter.primary_service_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -149,7 +191,7 @@ async def call_next_token(
             event_type=QueueEventType.TOKEN_CALLED,
             previous_status=previous_status,
             new_status=TokenStatus.CALLED.value,
-            performed_by=staff_user_id,
+            performed_by=membership.user_id,
             metadata_json={
                 "counter_id": str(counter.id),
                 "counter_name": counter.name,
@@ -171,7 +213,10 @@ async def call_next_token(
 
 
 async def start_service(
-    db: AsyncSession, org_id: UUID, token_id: UUID, staff_user_id: UUID
+    db: AsyncSession,
+    org_id: UUID,
+    token_id: UUID,
+    membership: OrganizationMembership,
 ) -> QueueToken:
     """Transition a called token to serving."""
     token, _queue = await _get_locked_org_token(db, org_id, token_id)
@@ -182,7 +227,7 @@ async def start_service(
         )
 
     if token.counter_id is not None:
-        await _assert_counter_open_locked(db, token.counter_id, org_id)
+        await _assert_counter_open_locked(db, token.counter_id, org_id, membership)
 
     now = utc_now()
     previous_status = token.status.value
@@ -195,7 +240,7 @@ async def start_service(
             event_type=QueueEventType.SERVICE_STARTED,
             previous_status=previous_status,
             new_status=TokenStatus.SERVING.value,
-            performed_by=staff_user_id,
+            performed_by=membership.user_id,
             metadata_json=(
                 {"counter_id": str(token.counter_id)} if token.counter_id else None
             ),
@@ -207,7 +252,10 @@ async def start_service(
 
 
 async def complete_service(
-    db: AsyncSession, org_id: UUID, token_id: UUID, staff_user_id: UUID
+    db: AsyncSession,
+    org_id: UUID,
+    token_id: UUID,
+    membership: OrganizationMembership,
 ) -> QueueToken:
     """Transition a serving token to served."""
     token, _queue = await _get_locked_org_token(db, org_id, token_id)
@@ -216,6 +264,9 @@ async def complete_service(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot complete service for token in '{token.status.value}' status.",
         )
+
+    if token.counter_id is not None:
+        await _assert_counter_authorized(db, token.counter_id, org_id, membership)
 
     now = utc_now()
     previous_status = token.status.value
@@ -228,7 +279,7 @@ async def complete_service(
             event_type=QueueEventType.SERVICE_COMPLETED,
             previous_status=previous_status,
             new_status=TokenStatus.SERVED.value,
-            performed_by=staff_user_id,
+            performed_by=membership.user_id,
             metadata_json=(
                 {"counter_id": str(token.counter_id)} if token.counter_id else None
             ),
@@ -240,7 +291,10 @@ async def complete_service(
 
 
 async def skip_token(
-    db: AsyncSession, org_id: UUID, token_id: UUID, staff_user_id: UUID
+    db: AsyncSession,
+    org_id: UUID,
+    token_id: UUID,
+    membership: OrganizationMembership,
 ) -> QueueToken:
     """Skip an eligible waiting or called token."""
     token, _queue = await _get_locked_org_token(db, org_id, token_id)
@@ -249,6 +303,9 @@ async def skip_token(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot skip token in '{token.status.value}' status.",
         )
+
+    if token.counter_id is not None:
+        await _assert_counter_authorized(db, token.counter_id, org_id, membership)
 
     previous_status = token.status.value
     token.status = TokenStatus.SKIPPED
@@ -259,7 +316,7 @@ async def skip_token(
             event_type=QueueEventType.TOKEN_SKIPPED,
             previous_status=previous_status,
             new_status=TokenStatus.SKIPPED.value,
-            performed_by=staff_user_id,
+            performed_by=membership.user_id,
             metadata_json=(
                 {"counter_id": str(token.counter_id)} if token.counter_id else None
             ),
@@ -271,7 +328,10 @@ async def skip_token(
 
 
 async def recall_token(
-    db: AsyncSession, org_id: UUID, token_id: UUID, staff_user_id: UUID
+    db: AsyncSession,
+    org_id: UUID,
+    token_id: UUID,
+    membership: OrganizationMembership,
 ) -> QueueToken:
     """Recall a previously called token, recording a separate recall event."""
     token, _queue = await _get_locked_org_token(db, org_id, token_id)
@@ -282,7 +342,7 @@ async def recall_token(
         )
 
     if token.counter_id is not None:
-        await _assert_counter_open_locked(db, token.counter_id, org_id)
+        await _assert_counter_open_locked(db, token.counter_id, org_id, membership)
 
     token.called_at = utc_now()
     db.add(
@@ -291,7 +351,7 @@ async def recall_token(
             event_type=QueueEventType.TOKEN_RECALLED,
             previous_status=TokenStatus.CALLED.value,
             new_status=TokenStatus.CALLED.value,
-            performed_by=staff_user_id,
+            performed_by=membership.user_id,
             metadata_json=(
                 {"counter_id": str(token.counter_id)} if token.counter_id else None
             ),

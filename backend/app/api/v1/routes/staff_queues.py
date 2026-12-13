@@ -32,7 +32,7 @@ async def call_next(
         db=db,
         org_id=org_id,
         counter_id=counter_id,
-        staff_user_id=membership.user_id,
+        membership=membership,
     )
 
 
@@ -51,7 +51,7 @@ async def start_service(
         db=db,
         org_id=org_id,
         token_id=token_id,
-        staff_user_id=membership.user_id,
+        membership=membership,
     )
 
 
@@ -70,7 +70,7 @@ async def complete_service(
         db=db,
         org_id=org_id,
         token_id=token_id,
-        staff_user_id=membership.user_id,
+        membership=membership,
     )
 
 
@@ -89,7 +89,7 @@ async def skip_token(
         db=db,
         org_id=org_id,
         token_id=token_id,
-        staff_user_id=membership.user_id,
+        membership=membership,
     )
 
 
@@ -108,5 +108,5 @@ async def recall_token(
         db=db,
         org_id=org_id,
         token_id=token_id,
-        staff_user_id=membership.user_id,
+        membership=membership,
     )
