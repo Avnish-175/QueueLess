@@ -166,3 +166,57 @@ async def test_seed_reactivates_existing_membership_without_touching_user_passwo
     assert membership.is_active is True
     assert membership.role == MembershipRole.ADMIN
     assert db.added == [membership]
+
+
+@pytest.mark.asyncio
+async def test_seed_does_not_replace_existing_user_password():
+    from types import SimpleNamespace
+
+    from scripts.seed import _get_or_create_user
+
+    existing_user = SimpleNamespace(
+        id=uuid4(),
+        email="admin@clinic.in",
+        password_hash="existing-argon2-hash",
+        full_name="Existing Admin",
+        is_active=True,
+    )
+
+    class Result:
+        def scalar_one_or_none(self):
+            return existing_user
+
+    class FakeDB:
+        def __init__(self):
+            self.added = []
+
+        async def execute(self, _statement):
+            return Result()
+
+        def add(self, value):
+            self.added.append(value)
+
+    db = FakeDB()
+    returned = await _get_or_create_user(
+        db, "ADMIN@CLINIC.IN", "new-seed-password", "Clinic Administrator"
+    )
+
+    assert returned is existing_user
+    assert existing_user.password_hash == "existing-argon2-hash"
+    assert db.added == []
+
+
+def test_production_settings_reject_development_secret():
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(APP_ENV="production", SECRET_KEY="change-this-in-production")
+
+    settings = Settings(
+        APP_ENV="production",
+        SECRET_KEY="a-secure-production-secret-key-with-more-than-32-chars",
+        DEBUG=False,
+    )
+    assert settings.APP_ENV == "production"
