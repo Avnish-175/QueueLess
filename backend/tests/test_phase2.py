@@ -63,3 +63,106 @@ async def test_org_role_isolation_and_cross_org_prevention(monkeypatch):
     with pytest.raises(HTTPException) as exc_cross:
         await require_org_staff(org_id=org_b, current_user=user, db=None)
     assert exc_cross.value.status_code == 403
+
+
+def test_counter_creation_requires_primary_service_id():
+    from pydantic import ValidationError
+
+    from app.schemas.organization import CounterCreateRequest
+
+    with pytest.raises(ValidationError):
+        CounterCreateRequest(name="Consultation Room 2")
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_rotation_locks_and_rejects_reuse():
+    from types import SimpleNamespace
+
+    from app.services.auth_service import refresh_tokens
+
+    user_id = uuid4()
+    now = datetime.now(timezone.utc)
+    existing_session = SimpleNamespace(
+        user_id=user_id,
+        revoked_at=None,
+        expires_at=now + timedelta(days=1),
+    )
+    user = SimpleNamespace(id=user_id, is_active=True)
+
+    class Result:
+        def __init__(self, value):
+            self.value = value
+
+        def scalar_one_or_none(self):
+            return self.value
+
+    class FakeDB:
+        def __init__(self):
+            self.results = [existing_session, user, existing_session]
+            self.statements = []
+            self.added = []
+            self.commit_count = 0
+
+        async def execute(self, statement):
+            self.statements.append(statement)
+            return Result(self.results.pop(0))
+
+        def add(self, value):
+            self.added.append(value)
+
+        async def flush(self):
+            return None
+
+        async def commit(self):
+            self.commit_count += 1
+
+    db = FakeDB()
+    token_pair = await refresh_tokens(db, "test-refresh-token-value")
+
+    assert token_pair.access_token
+    assert token_pair.refresh_token
+    assert existing_session.revoked_at is not None
+    assert db.statements[0]._for_update_arg is not None
+    assert db.commit_count == 1
+
+    with pytest.raises(HTTPException) as exc:
+        await refresh_tokens(db, "test-refresh-token-value")
+    assert exc.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_seed_reactivates_existing_membership_without_touching_user_password():
+    from types import SimpleNamespace
+
+    from app.models.organization import MembershipRole
+    from scripts.seed import _ensure_membership
+
+    user_id = uuid4()
+    org_id = uuid4()
+    membership = SimpleNamespace(
+        user_id=user_id,
+        organization_id=org_id,
+        role=MembershipRole.STAFF,
+        is_active=False,
+    )
+
+    class Result:
+        def scalar_one_or_none(self):
+            return membership
+
+    class FakeDB:
+        def __init__(self):
+            self.added = []
+
+        async def execute(self, _statement):
+            return Result()
+
+        def add(self, value):
+            self.added.append(value)
+
+    db = FakeDB()
+    await _ensure_membership(db, user_id, org_id, MembershipRole.ADMIN)
+
+    assert membership.is_active is True
+    assert membership.role == MembershipRole.ADMIN
+    assert db.added == [membership]
