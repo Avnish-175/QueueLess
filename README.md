@@ -1,95 +1,85 @@
 # QueueLess
 
-**QueueLess** is an AI-powered smart queue management system designed to replace physical waiting lines with digital tokens, live queue tracking, wait-time predictions, and an AI assistant. The initial demonstration scenario is a **hospital/clinic** environment, while the architecture is built to support any multi-service organization.
+**QueueLess** is an AI-powered smart queue management system designed to replace physical waiting lines with digital tokens, live queue tracking, wait-time predictions, and a controlled AI assistant. The initial demonstration scenario is a **hospital/clinic**, while the architecture supports multi-service organizations.
 
 ---
 
 ## Core Capabilities
 
-- **Customers:** Register/log in, discover organizations and services, join digital queues, track queue position and estimated wait time, cancel eligible tokens, and receive status notifications.
-- **Staff / Operators:** View active queues, call the next token, mark customers as served, skip or recall tokens, manage counter availability, and view service statistics.
-- **Administrators:** Manage organizations, services, counters, and staff; monitor queue activity; and review historical analytics.
-
----
+- **Customers:** Register/log in, discover organizations and services, join digital queues, track token status and waiting position in real time, and cancel eligible tokens.
+- **Staff / Operators:** View active queues, call the next token, start/complete service, skip or recall tokens, and manage counter availability.
+- **Administrators:** Manage organizations, services, counters, and staff; monitor queue activity and historical analytics.
+- **Real-time updates:** Authenticated WebSocket streams deliver token and queue events. Redis Pub/Sub distributes events across backend workers.
+- **Planned intelligence:** ML-based waiting-time prediction and a controlled AI assistant are future phases.
 
 ## Technology Stack
 
 ### Frontend
-- **React** + **Vite** (JavaScript & JSX only — no TypeScript)
-- **Tailwind CSS**
-- **Recharts** (analytics visualizations)
+- React + Vite (JavaScript and JSX only; no TypeScript)
+- Tailwind CSS
+- Recharts
 
 ### Backend
-- **Python 3.11+**
-- **FastAPI**
-- **SQLAlchemy 2.x** (async ORM) + **Alembic**
-- **Pydantic v2**
+- Python 3.11+
+- FastAPI
+- SQLAlchemy 2.x (async ORM) + Alembic
+- Pydantic v2
 
-### Database & Infrastructure
-- **PostgreSQL** (primary source of truth; native local installation)
-- **Redis** (planned for a later phase: caching, real-time Pub/Sub, and rate limiting)
-- **WebSockets** (planned for real-time queue and token updates)
+### Database & Real-time Infrastructure
+- PostgreSQL — primary source of truth for users, organizations, queues, tokens, and audit events
+- Redis — ephemeral Pub/Sub fanout for real-time events; not authoritative queue storage
+- WebSockets — authenticated customer-token and staff-organization streams
 
-### Future AI / ML Modules
-- **NumPy**, **Pandas**, **Scikit-learn**, **Joblib** (wait-time prediction)
-- **Ollama** with a lightweight **Qwen** model (AI assistant backed by controlled backend tools)
-
----
+### Planned AI / ML
+- NumPy, Pandas, Scikit-learn, Joblib for waiting-time prediction
+- Ollama with a lightweight Qwen model for a tool-enabled AI assistant
 
 ## Project Structure
 
 ```text
 QueueLess/
-├── backend/                 # Modular monolithic FastAPI backend
+├── backend/
 │   ├── alembic/             # Database migrations
 │   ├── app/
-│   │   ├── ai/              # AI assistant & controlled tool definitions
-│   │   ├── analytics/       # Historical & operational analytics
-│   │   ├── api/              # Versioned API routes & dependencies
-│   │   ├── auth/             # Authentication, JWT, RBAC
-│   │   ├── core/             # Configuration and shared infrastructure
-│   │   ├── db/               # SQLAlchemy base, session, PostgreSQL setup
-│   │   ├── ml/               # Wait-time prediction engine
-│   │   ├── models/           # SQLAlchemy ORM models
-│   │   ├── queue/            # Queue-related package extensions
-│   │   ├── realtime/         # Future WebSocket / Redis integration
-│   │   ├── schemas/          # Pydantic request/response schemas
-│   │   └── services/         # Domain business logic services
+│   │   ├── api/             # Versioned REST and WebSocket routes
+│   │   ├── auth/            # Authentication and authorization
+│   │   ├── core/            # Configuration
+│   │   ├── db/              # PostgreSQL session and base
+│   │   ├── models/          # SQLAlchemy models
+│   │   ├── realtime/        # Redis Pub/Sub and WebSocket fanout
+│   │   └── services/        # Queue and organization business logic
 │   └── requirements.txt
 ├── frontend/                # React + Vite (JS/JSX)
-├── docs/                    # Architecture, schema, API, WS, and roadmap docs
+├── docs/
 ├── .env.example
 └── .gitignore
 ```
 
----
-
 ## Setup Prerequisites
 
-- **Node.js** (v18+ or v20+) and **npm**
-- **Python** (3.11+)
-- **PostgreSQL** (15+) installed natively on Windows (or your OS)
-- *(Later phases)* Redis and Ollama, when those integrations are implemented
+- Node.js 18+ and npm
+- Python 3.11+
+- PostgreSQL 15+ installed natively
+- Redis 5+ server for cross-worker real-time fanout
+- Ollama is needed only when the AI assistant phase is implemented
 
-### Native PostgreSQL Setup (Windows)
+### Native PostgreSQL and Redis
 
-1. Install PostgreSQL natively on Windows and ensure its service is running.
-2. Create the database and user (or use your existing PostgreSQL credentials):
+1. Install PostgreSQL natively and create a database/user, or use existing local credentials.
+2. Install/run Redis natively (no Docker is required by this project).
+3. Copy `.env.example` to `.env` and set `DATABASE_URL`, `REDIS_URL`, and the other local settings.
+4. PostgreSQL remains the source of truth. If Redis is unavailable, the API continues to serve REST requests; real-time events are best-effort and resume after Redis reconnects.
 
-   ```sql
-   CREATE USER queueless WITH PASSWORD 'queueless_password';
-   CREATE DATABASE queueless_db OWNER queueless;
-   ```
+Example local settings:
 
-3. Copy `.env.example` to `.env` and set `DATABASE_URL` to match your native PostgreSQL instance:
+```env
+DATABASE_URL=postgresql+asyncpg://queueless:queueless_password@localhost:5432/queueless_db
+REDIS_URL=redis://localhost:6379/0
+VITE_API_BASE_URL=http://localhost:8000/api/v1
+VITE_WS_BASE_URL=ws://localhost:8000/api/v1/ws
+```
 
-   ```env
-   DATABASE_URL=postgresql+asyncpg://queueless:queueless_password@localhost:5432/queueless_db
-   ```
-
-No Docker or container runtime is required for the current development setup.
-
----
+No Docker or container runtime is required.
 
 ## Documentation
 
