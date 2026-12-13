@@ -495,21 +495,6 @@ async def get_staff_queue_snapshot(
     counter_ids = [counter.id for counter in counters]
     service_ids = list({counter.primary_service_id for counter in counters})
 
-    active_by_counter: dict[UUID, QueueToken] = {}
-    if counter_ids:
-        active_tokens = (
-            await db.execute(
-                select(QueueToken)
-                .where(
-                    QueueToken.counter_id.in_(counter_ids),
-                    QueueToken.status.in_((TokenStatus.CALLED, TokenStatus.SERVING)),
-                )
-                .order_by(QueueToken.called_at.desc())
-            )
-        ).scalars().all()
-        for token in active_tokens:
-            active_by_counter.setdefault(token.counter_id, token)
-
     queue_rows = []
     if service_ids:
         queue_rows = (
@@ -524,6 +509,23 @@ async def get_staff_queue_snapshot(
                 .order_by(Service.name)
             )
         ).all()
+
+    active_by_counter: dict[UUID, QueueToken] = {}
+    queue_ids = [queue.id for queue, _service_name in queue_rows]
+    if counter_ids and queue_ids:
+        active_tokens = (
+            await db.execute(
+                select(QueueToken)
+                .where(
+                    QueueToken.counter_id.in_(counter_ids),
+                    QueueToken.queue_id.in_(queue_ids),
+                    QueueToken.status.in_((TokenStatus.CALLED, TokenStatus.SERVING)),
+                )
+                .order_by(QueueToken.called_at.desc())
+            )
+        ).scalars().all()
+        for token in active_tokens:
+            active_by_counter.setdefault(token.counter_id, token)
 
     queue_snapshots = []
     for queue, service_name in queue_rows:
