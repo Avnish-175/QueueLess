@@ -2,88 +2,64 @@
 
 ## 1. System Overview
 
-**QueueLess** is a modular monolithic web application for smart queue management. It replaces physical waiting lines with digital tokens, queue tracking, future wait-time prediction, and a controlled AI assistant.
-
-The initial demonstration domain is a **hospital / clinic**, while the data model is designed for other multi-service organizations.
-
----
+QueueLess is a modular monolithic web application for smart queue management. It replaces physical waiting lines with digital tokens, queue tracking, real-time updates, future wait-time prediction, and a controlled AI assistant. The initial demonstration domain is a hospital/clinic.
 
 ## 2. Architectural Principles
 
-1. **Modular Monolith:** All backend modules live in one FastAPI codebase. No microservices are required for this portfolio project.
-2. **Layered Backend:**
-   - **API Layer (`app/api/`):** HTTP routing, Pydantic validation, and dependency injection.
-   - **Auth & RBAC (`app/auth/`):** JWT authentication, password hashing, and organization-scoped authorization.
-   - **Service Layer (`app/services/`):** Business logic for authentication, organizations, queues, and tokens.
-   - **Data Layer (`app/db/`, `app/models/`):** SQLAlchemy ORM models and async PostgreSQL session management.
-   - Future `app/realtime/`, `app/ml/`, and `app/ai/` modules provide WebSocket, prediction, and assistant capabilities in their respective phases.
-3. **PostgreSQL as Single Source of Truth:** Queue records, tokens, and audit events are persisted in PostgreSQL.
-4. **Redis is Deferred:** Redis is not required by the current Phase 1–3 implementation. It is planned for a later real-time phase for ephemeral caching, Pub/Sub fanout, and rate limiting; it will not become the authoritative queue store.
-5. **Wait-Time Prediction:** The planned predictor estimates actual time from joining until service begins, using historical service and queue-event data. It remains isolated from core queue processing.
-6. **Controlled AI Assistant:** The planned Ollama-based assistant will use authorized backend tools. It will not have direct database access or unrestricted mutation privileges.
+1. **Modular Monolith:** All backend modules live in one FastAPI codebase; microservices are unnecessary for this portfolio project.
+2. **Layered Backend:** API routes handle transport and validation; authentication enforces identity and organization-scoped access; services implement business rules; SQLAlchemy manages persistence.
+3. **PostgreSQL as Source of Truth:** Organizations, services, counters, queues, tokens, and audit events are persisted in PostgreSQL.
+4. **Redis for Ephemeral Fanout:** Redis Pub/Sub distributes committed queue events across backend workers. It is not the authoritative store. Redis connection attempts run in the background with bounded reconnection backoff; REST APIs remain available when Redis is offline, while real-time delivery is best-effort.
+5. **Authenticated WebSockets:** Customers can subscribe only to their own token stream. Organization members can connect to their organization's stream; admins receive organization events, while staff receive counter-specific events only for counters assigned to them. Waiting-position updates are sent only to each customer's token channel.
+6. **Wait-Time Prediction (planned):** The predictor will estimate actual time from joining until service begins, using historical service and queue-event data.
+7. **Controlled AI Assistant (planned):** The Ollama-based assistant will use authorized backend tools and will not have direct database access or unrestricted mutation privileges.
 
----
-
-## 3. High-Level Component Diagram
+## 3. High-Level Data Flow
 
 ```text
-+-----------------------------------------------+
-|             Frontend (React + Vite)           |
-|       Customer | Staff | Admin interfaces    |
-+----------------------+------------------------+
-                       | HTTPS / REST
-                       v
-+-----------------------------------------------+
-|              FastAPI Modular Monolith         |
-|                                               |
-|  API Routes -> Auth / RBAC -> Services        |
-|                            |                  |
-|                            v                  |
-|                    SQLAlchemy ORM             |
-+----------------------------+------------------+
-                             |
-                             v
-                    +----------------+
-                    |   PostgreSQL   |
-                    | Source of Truth|
-                    +----------------+
+React + Vite (JS/JSX)
+    | HTTPS / REST             | WebSocket
+    v                          v
+FastAPI Modular Monolith <--- authenticated socket handlers
+    |                              ^
+    | SQLAlchemy                   | Redis Pub/Sub fanout
+    v                              |
+PostgreSQL                    Redis
+(Source of Truth)        (ephemeral events)
 
-Later phases:
-  Redis       -> WebSocket Pub/Sub, cache, rate limits
-  Scikit-learn-> Wait-time prediction
-  Ollama      -> Tool-enabled AI assistant
+Future: Scikit-learn -> wait-time prediction
+Future: Ollama       -> controlled AI assistant
 ```
 
----
+## 4. Customer Queue Join (Phase 3)
 
-## 4. Implemented Phase 3 Data Flow: Customer Joins a Queue
+1. An authenticated customer requests a token for an active organization and service.
+2. The service derives the business date from the organization's timezone.
+3. The daily queue row is safely obtained and locked before allocating the next token number.
+4. The token and its audit event are committed in one transaction.
+5. The API returns the token and its current waiting position.
+6. After commit, the service publishes token/queue events and recalculates waiting positions. Each waiting-position event is sent to the affected token's private channel.
 
-1. An authenticated customer sends `POST /api/v1/queues/join` with `organization_id` and `service_id`.
-2. The API authenticates the customer and delegates to the queue service.
-3. The service validates the active organization and service, then derives the business date using the organization's timezone.
-4. The service safely obtains the daily queue row and locks it with PostgreSQL `SELECT ... FOR UPDATE`.
-5. The next sequential token number is allocated while holding the lock. The token and its `token_created` audit event are committed in the same transaction.
-6. A partial unique index prevents a customer from holding more than one active token in the same daily queue.
-7. The API returns the token code and dynamically calculated waiting position.
+## 5. Staff Queue Processing (Phase 4)
 
-## 5. Future Staff Queue Operations
+1. Staff must have an active organization membership.
+2. Counter operations lock the counter row and verify it is open and assigned to the staff member; admins can operate any counter in their organization.
+3. The next waiting token is selected for the counter's primary service using row-level locking.
+4. Token transitions and audit events are committed atomically.
+5. Subsequent actions enforce valid state transitions under row-level locks. A partial unique index prevents more than one active called/serving token per counter.
 
-### 4.2 Staff Token Processing & Multi-Counter Flow (Phase 4)
-1. Staff sends `POST /api/v1/organizations/{org_id}/counters/{counter_id}/call-next`.
-2. API layer verifies active `staff` or `admin` `OrganizationMembership` for `org_id`.
-3. `staff_queue_service` locks the `Counter` row (`SELECT ... FOR UPDATE`), verifies it is `open` and has no active (`called`/`serving`) token, and locks the next `waiting` `QueueToken` (`FOR UPDATE SKIP LOCKED`) for the counter's `primary_service_id` and current business date.
-4. The token transitions `waiting -> called` with `counter_id` set, and a `QueueEvent` (`token_called`) is committed in the same transaction.
-5. Subsequent staff actions enforce strict state transitions (`called -> serving`, `serving -> served`, `waiting/called -> skipped`, `called -> called` for recall) under row-level locks, with PostgreSQL partial unique index `uq_active_counter_token` guaranteeing at most one active token per counter.
+## 6. Real-Time Event Flow (Phase 5)
 
-## 6. Future Real-Time, ML, and AI Flows
+1. Queue services commit state changes and audit events to PostgreSQL.
+2. Only after a successful commit, the event publisher builds a standard event envelope and publishes it to Redis.
+3. Each backend worker's Redis pattern subscription receives the event and dispatches it to its local WebSocket registry.
+4. Customer sockets subscribe to a single token channel. Staff/admin sockets subscribe to an organization channel; counter-specific payloads are filtered against the staff member's assigned counter IDs. Admins can receive all organization events.
+5. The frontend sends its JWT in the first WebSocket JSON frame, never in the URL. The server validates the active user and resource authorization before sending a `connected` acknowledgement.
+6. Redis reconnects automatically with bounded backoff after outages. During an outage, REST operations continue and real-time delivery is best-effort; PostgreSQL remains authoritative.
 
-- **Real-time:** Redis Pub/Sub will fan out queue changes to WebSocket connections after the Redis integration phase.
-- **ML:** Historical service-start and completion timestamps will support wait-time model training and evaluation.
-- **AI:** Authenticated user requests will be routed through backend tools that enforce the same user and organization permissions as REST endpoints.
-
-## 7. Multi-Organization & Data Isolation
+## 7. Multi-Organization Isolation
 
 - Each organization owns its services, counters, and daily queues.
-- Staff/admin access is granted only through an active `OrganizationMembership` for the target organization.
-- Customers can join queues at active organizations and can access their own token details.
-- Queue status responses expose aggregate waiting counts and only the requesting customer's own token details.
+- Staff/admin access is granted only through an active `OrganizationMembership`.
+- Staff counter visibility and operations are restricted to assigned counters; admins are organization-scoped.
+- Customers can access only their own token details and token WebSocket stream.
