@@ -32,7 +32,7 @@
 - Phase 8A backend implemented; runtime verification pending.
 - Local Ollama/Qwen assistant with authenticated allow-listed read-only tools.
 - Persistent five-minute approval workflow for queue mutations, membership revalidation, and single-use resolution.
-- Phase 8B pending: frontend chat interface and approval controls.
+- Phase 8B implemented: frontend chat interface and approval controls.
 
 ## Phase 9: Frontend Portals & Integration
 - Customer queue discovery and token tracking.
