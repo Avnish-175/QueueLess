@@ -11,7 +11,7 @@ QueueLess is a modular monolithic web application for smart queue management. It
 3. **PostgreSQL as Source of Truth:** Organizations, services, counters, queues, tokens, and audit events are persisted in PostgreSQL.
 4. **Redis for Ephemeral Fanout:** Redis Pub/Sub distributes committed queue events across backend workers. It is not the authoritative store. Redis connection attempts run in the background with bounded reconnection backoff; REST APIs remain available when Redis is offline, while real-time delivery is best-effort.
 5. **Authenticated WebSockets:** Customers can subscribe only to their own token stream. Organization members can connect to their organization's stream; admins receive organization events, while staff receive counter-specific events only for counters assigned to them. Waiting-position updates are sent only to each customer's token channel.
-6. **Wait-Time Prediction (planned):** The predictor will estimate actual time from joining until service begins, using historical service and queue-event data.
+6. **Wait-Time Prediction (Phase 6):** The organization-scoped ML model predicts total wait from the token's join-time snapshot. Live inference subtracts elapsed time to return remaining wait. If no compatible model artifact exists, a heuristic estimates remaining wait from current waiting/called tokens, historical service duration, and currently open counters. Historical counter availability is not fabricated.
 7. **Controlled AI Assistant (planned):** The Ollama-based assistant will use authorized backend tools and will not have direct database access or unrestricted mutation privileges.
 
 ## 3. High-Level Data Flow
