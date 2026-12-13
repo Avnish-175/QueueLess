@@ -159,8 +159,7 @@ async def create_counter(
     db: AsyncSession, org_id: UUID, data: CounterCreateRequest
 ) -> Counter:
     await get_organization_by_id(db, org_id)
-    if data.primary_service_id is not None:
-        await _validate_service_belongs_to_org(db, org_id, data.primary_service_id)
+    await _validate_service_belongs_to_org(db, org_id, data.primary_service_id)
     if data.assigned_staff_id is not None:
         await _validate_staff_belongs_to_org(db, org_id, data.assigned_staff_id)
 
