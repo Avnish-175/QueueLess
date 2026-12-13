@@ -22,14 +22,14 @@ All REST endpoints are versioned under /api/v1 and use JSON request/response bod
 - POST /queues/tokens/{token_id}/cancel — Cancel an eligible waiting token owned by the user.
 - GET /queues/{queue_id}/status — Get queue status and the current user's position.
 
-### Staff Queue Operations (/api/v1/organizations/{org_id})
+### Organization, Service & Counter Management\n- GET /organizations — Discover active organizations (public).\n- GET /organizations/{org_id} — Get an active organization (public).\n- GET /organizations/{org_id}/services — List active services (public).\n- POST /organizations/{org_id}/services — Create a service (admin).\n- PATCH /organizations/{org_id}/services/{service_id} — Update a service (admin).\n- GET /organizations/{org_id}/counters — List counters (staff/admin).\n- POST /organizations/{org_id}/counters — Create a counter (admin).\n- PATCH /organizations/{org_id}/counters/{counter_id}/status — Update counter status (assigned staff/admin).\n- PATCH /organizations/{org_id}/counters/{counter_id}/assign-staff — Assign/unassign an existing organization member (admin).\n\nThere is currently no API to provision staff memberships or list the organization's staff directory.\n\n### Staff Queue Operations (/api/v1/organizations/{org_id})
 - POST /organizations/{org_id}/counters/{counter_id}/call-next
 - POST /organizations/{org_id}/tokens/{token_id}/start-service
 - POST /organizations/{org_id}/tokens/{token_id}/complete
 - POST /organizations/{org_id}/tokens/{token_id}/skip
 - POST /organizations/{org_id}/tokens/{token_id}/recall
 
-Staff operations use active membership and the existing counter assignment/state-transition checks.
+Staff operations use active membership and the existing counter assignment/state-transition checks. The staff frontend currently lacks a persisted queue snapshot endpoint to restore the active token after refresh or enumerate the waiting list.
 
 ### Analytics (/api/v1/organizations/{org_id}/analytics)
 - GET /organizations/{org_id}/analytics/summary — Today's organization-local queue and counter metrics (staff/admin).
