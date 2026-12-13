@@ -10,7 +10,8 @@
 - **Staff / Operators:** View active queues, call the next token, start/complete service, skip or recall tokens, and manage counter availability.
 - **Administrators:** Manage organizations, services, counters, and staff; monitor queue activity and historical analytics.
 - **Real-time updates:** Authenticated WebSocket streams deliver token and queue events. Redis Pub/Sub distributes events across backend workers.
-- **Planned intelligence:** ML-based waiting-time prediction and a controlled AI assistant are future phases.
+- **Wait-time prediction:** Organization-scoped CPU scikit-learn models estimate remaining wait; a transparent heuristic is used when a compatible trained model is unavailable.
+- **Planned intelligence:** A controlled AI assistant is a future phase.
 
 ## Technology Stack
 
@@ -30,9 +31,9 @@
 - Redis — ephemeral Pub/Sub fanout for real-time events; not authoritative queue storage
 - WebSockets — authenticated customer-token and staff-organization streams
 
-### Planned AI / ML
-- NumPy, Pandas, Scikit-learn, Joblib for waiting-time prediction
-- Ollama with a lightweight Qwen model for a tool-enabled AI assistant
+### AI / ML
+- NumPy, Pandas, Scikit-learn, Joblib for CPU-only, organization-scoped wait-time prediction
+- Ollama with a lightweight Qwen model for the planned tool-enabled AI assistant
 
 ## Project Structure
 
