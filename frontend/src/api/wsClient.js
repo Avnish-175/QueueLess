@@ -51,12 +51,15 @@ export function createQueueSocket({ path, getToken, onEvent, onStatusChange }) {
 
     currentSocket.onopen = () => {
       currentSocket.send(JSON.stringify({ type: "auth", token }));
-      notifyStatus("connected");
+      // The server's "connected" frame confirms authentication and authorization.
     };
     currentSocket.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data);
-        if (parsed && typeof parsed === "object" && typeof onEvent === "function") onEvent(parsed);
+        if (parsed && typeof parsed === "object") {
+          if (parsed.event === "connected") notifyStatus("connected");
+          if (typeof onEvent === "function") onEvent(parsed);
+        }
       } catch {
         // Ignore malformed JSON frames.
       }
