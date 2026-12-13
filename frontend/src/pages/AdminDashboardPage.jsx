@@ -1,42 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
+  addOrganizationStaff,
+  assignCounterStaff,
   createOrganizationCounter,
   createOrganizationService,
-  fetchAnalyticsSummary,
-  fetchHistoricalAnalytics,
+  deactivateOrganizationStaff,
   fetchOrganizationCounters,
   fetchOrganizationServices,
+  fetchOrganizationStaff,
+  reactivateOrganizationStaff,
   retrainOrgModel,
 } from "../api/index.js";
+import ConfirmationModal from "../components/common/ConfirmationModal.jsx";
+import EmptyState from "../components/common/EmptyState.jsx";
 import ErrorState from "../components/common/ErrorState.jsx";
 import LoadingState from "../components/common/LoadingState.jsx";
 import StatusBadge from "../components/common/StatusBadge.jsx";
 import { useAuth } from "../context/index.js";
-
-function toDateInput(date) {
-  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return localDate.toISOString().slice(0, 10);
-}
-
-function MetricCard({ label, value, detail }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-xs font-medium text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-slate-900">{value ?? "—"}</p>
-      {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
-    </div>
-  );
-}
 
 export default function AdminDashboardPage() {
   const { accessToken, adminMemberships } = useAuth();
@@ -45,18 +25,9 @@ export default function AdminDashboardPage() {
   );
   const [services, setServices] = useState([]);
   const [counters, setCounters] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [historical, setHistorical] = useState([]);
-  const [dateRange, setDateRange] = useState(() => {
-    const today = new Date();
-    const from = new Date();
-    from.setDate(from.getDate() - 29);
-    return { from: toDateInput(from), to: toDateInput(today) };
-  });
+  const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [analyticsError, setAnalyticsError] = useState("");
   const [retrainResult, setRetrainResult] = useState(null);
   const [retraining, setRetraining] = useState(false);
 
@@ -69,67 +40,39 @@ export default function AdminDashboardPage() {
     name: "",
     primary_service_id: "",
   });
+  const [staffEmail, setStaffEmail] = useState("");
+  const [addingStaff, setAddingStaff] = useState(false);
+  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [staffActionBusy, setStaffActionBusy] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!selectedOrgId) {
       setLoading(false);
       return;
     }
-    setLoading(true);
     setError("");
     try {
-      const [svcs, cnts] = await Promise.all([
+      const [svcs, cnts, staffList] = await Promise.all([
         fetchOrganizationServices(selectedOrgId),
         fetchOrganizationCounters(selectedOrgId, accessToken),
+        fetchOrganizationStaff(selectedOrgId, accessToken),
       ]);
       setServices(svcs || []);
       setCounters(cnts || []);
-      setCntForm((prev) => ({
-        ...prev,
-        primary_service_id:
-          (svcs || []).some((service) => service.id === prev.primary_service_id)
-            ? prev.primary_service_id
-            : svcs?.[0]?.id || "",
-      }));
+      setMembers(staffList || []);
+      if (svcs?.length > 0 && !cntForm.primary_service_id) {
+        setCntForm((prev) => ({ ...prev, primary_service_id: svcs[0].id }));
+      }
     } catch (err) {
       setError(err.message || "Failed to load admin portal.");
     } finally {
       setLoading(false);
     }
-  }, [selectedOrgId, accessToken]);
-
-  const loadAnalytics = useCallback(async () => {
-    if (!selectedOrgId) return;
-    setAnalyticsLoading(true);
-    setAnalyticsError("");
-    try {
-      const [todaySummary, history] = await Promise.all([
-        fetchAnalyticsSummary(selectedOrgId, accessToken),
-        fetchHistoricalAnalytics(
-          selectedOrgId,
-          dateRange.from,
-          dateRange.to,
-          accessToken
-        ),
-      ]);
-      setSummary(todaySummary);
-      setHistorical(history?.days || []);
-    } catch (err) {
-      setAnalyticsError(err.message || "Unable to load organization analytics.");
-      setSummary(null);
-      setHistorical([]);
-    } finally {
-      setAnalyticsLoading(false);
-    }
-  }, [selectedOrgId, accessToken, dateRange.from, dateRange.to]);
+  }, [selectedOrgId, accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
 
   async function handleCreateService(e) {
     e.preventDefault();
@@ -152,17 +95,13 @@ export default function AdminDashboardPage() {
 
   async function handleCreateCounter(e) {
     e.preventDefault();
-    if (!cntForm.primary_service_id) {
-      setError("Create an active service before adding a counter.");
-      return;
-    }
     setError("");
     try {
       await createOrganizationCounter(
         selectedOrgId,
         {
           name: cntForm.name,
-          primary_service_id: cntForm.primary_service_id,
+          primary_service_id: cntForm.primary_service_id || null,
           status: "closed",
         },
         accessToken
@@ -171,6 +110,69 @@ export default function AdminDashboardPage() {
       await loadData();
     } catch (err) {
       setError(err.message || "Failed to create counter.");
+    }
+  }
+
+  async function handleAssignCounterStaff(counterId, staffUserId) {
+    setError("");
+    try {
+      await assignCounterStaff(
+        selectedOrgId,
+        counterId,
+        staffUserId || null,
+        accessToken
+      );
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Failed to assign staff to counter.");
+    }
+  }
+
+  async function handleAddStaff(e) {
+    e.preventDefault();
+    if (!staffEmail.trim()) return;
+    setAddingStaff(true);
+    setError("");
+    try {
+      await addOrganizationStaff(selectedOrgId, staffEmail.trim(), accessToken);
+      setStaffEmail("");
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Failed to add staff member.");
+    } finally {
+      setAddingStaff(false);
+    }
+  }
+
+  async function handleConfirmDeactivate() {
+    if (!deactivateTarget) return;
+    setStaffActionBusy(true);
+    setError("");
+    try {
+      await deactivateOrganizationStaff(
+        selectedOrgId,
+        deactivateTarget.user_id,
+        accessToken
+      );
+      setDeactivateTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Failed to deactivate staff member.");
+    } finally {
+      setStaffActionBusy(false);
+    }
+  }
+
+  async function handleReactivate(userId) {
+    setStaffActionBusy(true);
+    setError("");
+    try {
+      await reactivateOrganizationStaff(selectedOrgId, userId, accessToken);
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Failed to reactivate staff member.");
+    } finally {
+      setStaffActionBusy(false);
     }
   }
 
@@ -187,17 +189,11 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const activeMembers = members.filter((m) => m.is_active);
+
   if (loading) {
     return <LoadingState message="Loading admin portal..." />;
   }
-
-  const chartData = historical.map((point) => ({
-    ...point,
-    day: new Date(`${point.date}T00:00:00`).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-    }),
-  }));
 
   return (
     <div className="space-y-8">
@@ -205,7 +201,7 @@ export default function AdminDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Admin Portal</h1>
           <p className="text-sm text-slate-500">
-            Manage services, counters, analytics, and ML wait-time models.
+            Manage organization services, counters, staff, and ML wait-time models.
           </p>
         </div>
         {adminMemberships.length > 1 && (
@@ -225,90 +221,6 @@ export default function AdminDashboardPage() {
 
       <ErrorState message={error} onRetry={loadData} />
 
-      <section className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Today's Analytics</h2>
-            <p className="text-xs text-slate-500">
-              Organization-local daily queue and counter metrics.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={loadAnalytics}
-            disabled={analyticsLoading}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            {analyticsLoading ? "Refreshing..." : "Refresh Analytics"}
-          </button>
-        </div>
-        <ErrorState message={analyticsError} onRetry={loadAnalytics} />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <MetricCard label="Total Tokens" value={summary?.total_tokens} />
-          <MetricCard label="Waiting" value={summary?.waiting} />
-          <MetricCard label="Currently Serving" value={summary?.serving} />
-          <MetricCard label="Served" value={summary?.served} />
-          <MetricCard label="Average Wait" value={summary?.average_wait_minutes == null ? "—" : `${summary.average_wait_minutes} min`} />
-          <MetricCard label="Average Service" value={summary?.average_service_minutes == null ? "—" : `${summary.average_service_minutes} min`} />
-          <MetricCard label="Open Counters" value={summary ? `${summary.active_counters}/${summary.total_counters}` : "—"} />
-          <MetricCard label="Cancelled / Skipped" value={summary ? `${summary.cancelled} / ${summary.skipped}` : "—"} />
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Historical Performance</h2>
-            <p className="text-xs text-slate-500">
-              Daily token volume and completed service outcomes (maximum 90 days).
-            </p>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-xs text-slate-600">
-              From
-              <input
-                type="date"
-                value={dateRange.from}
-                max={dateRange.to}
-                onChange={(e) => setDateRange((prev) => ({ ...prev, from: e.target.value }))}
-                className="mt-1 block rounded-lg border border-slate-300 px-2 py-1.5"
-              />
-            </label>
-            <label className="text-xs text-slate-600">
-              To
-              <input
-                type="date"
-                value={dateRange.to}
-                min={dateRange.from}
-                max={toDateInput(new Date())}
-                onChange={(e) => setDateRange((prev) => ({ ...prev, to: e.target.value }))}
-                className="mt-1 block rounded-lg border border-slate-300 px-2 py-1.5"
-              />
-            </label>
-          </div>
-        </div>
-        {analyticsLoading ? (
-          <LoadingState message="Loading historical analytics..." />
-        ) : chartData.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-500">No historical data for this date range.</p>
-        ) : (
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="day" minTickGap={24} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Legend />
-                <Line type="monotone" dataKey="total_tokens" name="Total Tokens" stroke="#334155" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="served" name="Served" stroke="#059669" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="skipped" name="Skipped" stroke="#d97706" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </section>
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
           <h2 className="text-base font-semibold text-slate-900">Services</h2>
@@ -327,24 +239,31 @@ export default function AdminDashboardPage() {
               maxLength={10}
               placeholder="Prefix (e.g. GC)"
               value={svcForm.code_prefix}
-              onChange={(e) => setSvcForm({ ...svcForm, code_prefix: e.target.value })}
+              onChange={(e) =>
+                setSvcForm({ ...svcForm, code_prefix: e.target.value })
+              }
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
-            <button type="submit" className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800">
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800"
+            >
               Add Service
             </button>
           </form>
+
           <div className="divide-y divide-slate-100 text-sm">
-            {services.map((service) => (
-              <div key={service.id} className="py-2 flex items-center justify-between">
+            {services.map((s) => (
+              <div key={s.id} className="py-2 flex items-center justify-between">
                 <div>
-                  <span className="font-medium text-slate-900">{service.name}</span>{" "}
-                  <span className="text-xs text-slate-400">({service.code_prefix})</span>
+                  <span className="font-medium text-slate-900">{s.name}</span>{" "}
+                  <span className="text-xs text-slate-400">({s.code_prefix})</span>
                 </div>
-                <span className="text-xs text-slate-500">~{service.estimated_service_minutes} min</span>
+                <span className="text-xs text-slate-500">
+                  ~{s.estimated_service_minutes} min
+                </span>
               </div>
             ))}
-            {services.length === 0 && <p className="py-3 text-xs text-slate-500">No active services yet.</p>}
           </div>
         </section>
 
@@ -360,53 +279,169 @@ export default function AdminDashboardPage() {
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
             <select
-              required
               value={cntForm.primary_service_id}
-              onChange={(e) => setCntForm({ ...cntForm, primary_service_id: e.target.value })}
+              onChange={(e) =>
+                setCntForm({ ...cntForm, primary_service_id: e.target.value })
+              }
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white"
             >
-              <option value="" disabled>Select service</option>
-              {services.map((service) => (
-                <option key={service.id} value={service.id}>{service.name}</option>
+              {services.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
               ))}
             </select>
             <button
               type="submit"
-              disabled={services.length === 0}
-              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800 disabled:opacity-50"
+              className="rounded-lg bg-slate-900 text-white text-xs font-medium py-2 hover:bg-slate-800"
             >
               Add Counter
             </button>
           </form>
+
           <div className="divide-y divide-slate-100 text-sm">
-            {counters.map((counter) => (
-              <div key={counter.id} className="py-2 flex items-center justify-between">
-                <span className="font-medium text-slate-900">{counter.name}</span>
-                <StatusBadge status={counter.status} />
+            {counters.map((c) => (
+              <div
+                key={c.id}
+                className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-slate-900">{c.name}</span>
+                  <StatusBadge status={c.status} />
+                </div>
+                <select
+                  value={c.assigned_staff_id || ""}
+                  onChange={(e) => handleAssignCounterStaff(c.id, e.target.value)}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                >
+                  <option value="">Unassigned</option>
+                  {activeMembers.map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {m.full_name} ({m.role})
+                    </option>
+                  ))}
+                </select>
               </div>
             ))}
-            {counters.length === 0 && <p className="py-3 text-xs text-slate-500">No counters configured.</p>}
           </div>
         </section>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between gap-3">
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">ML Wait-Time Model</h2>
+            <h2 className="text-base font-semibold text-slate-900">
+              Staff Management
+            </h2>
             <p className="text-xs text-slate-500">
-              Retrain this organization's scikit-learn model from completed tokens.
+              Add existing registered users by email as staff, or deactivate/reactivate access.
+            </p>
+          </div>
+          <form onSubmit={handleAddStaff} className="flex gap-2">
+            <input
+              type="email"
+              required
+              placeholder="Registered user email"
+              value={staffEmail}
+              onChange={(e) => setStaffEmail(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={addingStaff}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50"
+            >
+              {addingStaff ? "Adding..." : "Add Staff"}
+            </button>
+          </form>
+        </div>
+
+        {members.length === 0 ? (
+          <EmptyState
+            title="No organization members"
+            description="Add an existing registered user by email above."
+          />
+        ) : (
+          <div className="divide-y divide-slate-100 text-sm">
+            {members.map((m) => (
+              <div
+                key={m.membership_id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-slate-900">
+                      {m.full_name}
+                    </span>
+                    <span className="text-xs uppercase font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {m.role}
+                    </span>
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded-full border ${
+                        m.is_active
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-100 text-slate-500 border-slate-200"
+                      }`}
+                    >
+                      {m.is_active ? "active" : "inactive"}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500">{m.email}</div>
+                  {m.assigned_counters?.length > 0 && (
+                    <div className="text-xs text-slate-500">
+                      Counters:{" "}
+                      {m.assigned_counters.map((c) => c.name).join(", ")}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  {m.is_active ? (
+                    <button
+                      type="button"
+                      disabled={staffActionBusy}
+                      onClick={() => setDeactivateTarget(m)}
+                      className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-medium hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      Deactivate
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={staffActionBusy}
+                      onClick={() => handleReactivate(m.user_id)}
+                      className="px-3 py-1.5 rounded-lg border border-emerald-200 text-emerald-700 text-xs font-medium hover:bg-emerald-50 disabled:opacity-50"
+                    >
+                      Reactivate
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              ML Wait-Time Model
+            </h2>
+            <p className="text-xs text-slate-500">
+              Retrain this organization&apos;s scikit-learn model from completed tokens.
             </p>
           </div>
           <button
             type="button"
-            disabled={retraining || !selectedOrgId}
+            disabled={retraining}
             onClick={handleRetrain}
             className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50"
           >
             {retraining ? "Retraining..." : "Retrain Model"}
           </button>
         </div>
+
         {retrainResult && (
           <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
             {retrainResult.trained ? (
@@ -421,6 +456,16 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </section>
+
+      <ConfirmationModal
+        open={Boolean(deactivateTarget)}
+        title="Deactivate Staff Member"
+        message={`Are you sure you want to deactivate ${deactivateTarget?.full_name} (${deactivateTarget?.email})? They will lose access to this organization and be unassigned from counters.`}
+        confirmLabel="Deactivate"
+        busy={staffActionBusy}
+        onConfirm={handleConfirmDeactivate}
+        onCancel={() => setDeactivateTarget(null)}
+      />
     </div>
   );
 }

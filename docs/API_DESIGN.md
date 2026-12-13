@@ -32,8 +32,10 @@ All REST endpoints are versioned under /api/v1 and use JSON request/response bod
 - POST /organizations/{org_id}/counters — Create a counter (admin).
 - PATCH /organizations/{org_id}/counters/{counter_id}/status — Update counter status (assigned staff/admin).
 - PATCH /organizations/{org_id}/counters/{counter_id}/assign-staff — Assign/unassign an existing organization member (admin).
-
-There is currently no API to provision staff memberships or list the organization's staff directory.
+- GET /organizations/{org_id}/staff — List organization members with role, active status, and assigned counters (admin).
+- POST /organizations/{org_id}/staff — Add an existing registered user as STAFF by email or reactivate an inactive membership (admin).
+- PATCH /organizations/{org_id}/staff/{user_id}/deactivate — Deactivate an organization membership without deleting the user (admin).
+- PATCH /organizations/{org_id}/staff/{user_id}/reactivate — Reactivate an inactive organization membership (admin).
 
 ### Staff Queue Operations (/api/v1/organizations/{org_id})
 - POST /organizations/{org_id}/counters/{counter_id}/call-next

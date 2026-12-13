@@ -57,3 +57,32 @@ export function assignCounterStaff(orgId, counterId, assigned_staff_id, token) {
     }
   );
 }
+
+export function fetchOrganizationStaff(orgId, token) {
+  return apiRequest(`/organizations/${orgId}/staff`, {
+    method: "GET",
+    token,
+  });
+}
+
+export function addOrganizationStaff(orgId, email, token) {
+  return apiRequest(`/organizations/${orgId}/staff`, {
+    method: "POST",
+    body: { email },
+    token,
+  });
+}
+
+export function deactivateOrganizationStaff(orgId, userId, token) {
+  return apiRequest(`/organizations/${orgId}/staff/${userId}/deactivate`, {
+    method: "PATCH",
+    token,
+  });
+}
+
+export function reactivateOrganizationStaff(orgId, userId, token) {
+  return apiRequest(`/organizations/${orgId}/staff/${userId}/reactivate`, {
+    method: "PATCH",
+    token,
+  });
+}

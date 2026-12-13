@@ -3,9 +3,9 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.models.organization import CounterStatus
+from app.models.organization import CounterStatus, MembershipRole
 
 
 class OrganizationResponse(BaseModel):
@@ -75,3 +75,24 @@ class CounterResponse(BaseModel):
     status: CounterStatus
     assigned_staff_id: UUID | None
     created_at: datetime
+
+
+class AssignedCounterSummary(BaseModel):
+    id: UUID
+    name: str
+    status: CounterStatus
+
+
+class StaffAddRequest(BaseModel):
+    email: EmailStr
+
+
+class OrganizationMemberResponse(BaseModel):
+    membership_id: UUID
+    user_id: UUID
+    full_name: str
+    email: EmailStr
+    role: MembershipRole
+    is_active: bool
+    created_at: datetime
+    assigned_counters: list[AssignedCounterSummary] = []

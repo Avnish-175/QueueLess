@@ -3,9 +3,11 @@
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.security import normalize_email
 from app.models.organization import (
     Counter,
     CounterStatus,
@@ -14,8 +16,11 @@ from app.models.organization import (
     OrganizationMembership,
     Service,
 )
+from app.models.user import User
 from app.schemas.organization import (
+    AssignedCounterSummary,
     CounterCreateRequest,
+    OrganizationMemberResponse,
     ServiceCreateRequest,
     ServiceUpdateRequest,
 )
@@ -238,3 +243,243 @@ async def assign_staff_to_counter(
     await db.commit()
     await db.refresh(counter)
     return counter
+
+
+async def _build_member_response(
+    db: AsyncSession, membership: OrganizationMembership, user: User
+) -> OrganizationMemberResponse:
+    cnt_res = await db.execute(
+        select(Counter)
+        .where(
+            Counter.organization_id == membership.organization_id,
+            Counter.assigned_staff_id == user.id,
+        )
+        .order_by(Counter.name)
+    )
+    assigned = [
+        AssignedCounterSummary(id=c.id, name=c.name, status=c.status)
+        for c in cnt_res.scalars().all()
+    ]
+    return OrganizationMemberResponse(
+        membership_id=membership.id,
+        user_id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        role=membership.role,
+        is_active=membership.is_active,
+        created_at=membership.created_at,
+        assigned_counters=assigned,
+    )
+
+
+async def list_organization_members(
+    db: AsyncSession, org_id: UUID
+) -> list[OrganizationMemberResponse]:
+    """List all staff/admin members of an organization with assigned counters."""
+    await get_organization_by_id(db, org_id)
+    rows = (
+        await db.execute(
+            select(OrganizationMembership, User)
+            .join(User, OrganizationMembership.user_id == User.id)
+            .where(OrganizationMembership.organization_id == org_id)
+            .order_by(OrganizationMembership.is_active.desc(), User.full_name.asc())
+        )
+    ).all()
+
+    counters = (
+        await db.execute(
+            select(Counter)
+            .where(
+                Counter.organization_id == org_id,
+                Counter.assigned_staff_id.is_not(None),
+            )
+            .order_by(Counter.name)
+        )
+    ).scalars().all()
+
+    counters_by_staff: dict[UUID, list[AssignedCounterSummary]] = {}
+    for cnt in counters:
+        if cnt.assigned_staff_id is not None:
+            counters_by_staff.setdefault(cnt.assigned_staff_id, []).append(
+                AssignedCounterSummary(id=cnt.id, name=cnt.name, status=cnt.status)
+            )
+
+    return [
+        OrganizationMemberResponse(
+            membership_id=membership.id,
+            user_id=user.id,
+            full_name=user.full_name,
+            email=user.email,
+            role=membership.role,
+            is_active=membership.is_active,
+            created_at=membership.created_at,
+            assigned_counters=counters_by_staff.get(user.id, []),
+        )
+        for membership, user in rows
+    ]
+
+
+async def add_staff_member_by_email(
+    db: AsyncSession, org_id: UUID, email: str
+) -> OrganizationMemberResponse:
+    """Add an existing registered user as STAFF (or reactivate an inactive membership)."""
+    await get_organization_by_id(db, org_id)
+    normalized = normalize_email(email)
+    user = (
+        await db.execute(select(User).where(User.email == normalized))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active registered user found with this email address.",
+        )
+
+    stmt = (
+        select(OrganizationMembership)
+        .where(
+            OrganizationMembership.organization_id == org_id,
+            OrganizationMembership.user_id == user.id,
+        )
+        .with_for_update()
+    )
+    membership = (await db.execute(stmt)).scalar_one_or_none()
+
+    if membership is not None:
+        if membership.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="User is already an active member of this organization.",
+            )
+        membership.is_active = True
+        if membership.role != MembershipRole.ADMIN:
+            membership.role = MembershipRole.STAFF
+        db.add(membership)
+        await db.commit()
+        await db.refresh(membership)
+        return await _build_member_response(db, membership, user)
+
+    try:
+        async with db.begin_nested():
+            membership = OrganizationMembership(
+                user_id=user.id,
+                organization_id=org_id,
+                role=MembershipRole.STAFF,
+                is_active=True,
+            )
+            db.add(membership)
+            await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User already has a membership in this organization.",
+        ) from exc
+
+    await db.commit()
+    await db.refresh(membership)
+    return await _build_member_response(db, membership, user)
+
+
+async def deactivate_organization_member(
+    db: AsyncSession, org_id: UUID, target_user_id: UUID, actor_user_id: UUID
+) -> OrganizationMemberResponse:
+    """Deactivate an organization membership without deleting the underlying user."""
+    await get_organization_by_id(db, org_id)
+    row = (
+        await db.execute(
+            select(OrganizationMembership, User)
+            .join(User, OrganizationMembership.user_id == User.id)
+            .where(
+                OrganizationMembership.organization_id == org_id,
+                OrganizationMembership.user_id == target_user_id,
+            )
+            .with_for_update(of=OrganizationMembership)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization membership not found.",
+        )
+
+    membership, user = row
+    if not membership.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Membership is already inactive.",
+        )
+
+    if (
+        target_user_id == actor_user_id
+        and membership.role == MembershipRole.ADMIN
+    ):
+        other_admins = (
+            await db.execute(
+                select(func.count(OrganizationMembership.id)).where(
+                    OrganizationMembership.organization_id == org_id,
+                    OrganizationMembership.role == MembershipRole.ADMIN,
+                    OrganizationMembership.is_active.is_(True),
+                    OrganizationMembership.user_id != actor_user_id,
+                )
+            )
+        ).scalar_one()
+        if other_admins == 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot deactivate the only active administrator of the organization.",
+            )
+
+    membership.is_active = False
+    db.add(membership)
+    await db.execute(
+        update(Counter)
+        .where(
+            Counter.organization_id == org_id,
+            Counter.assigned_staff_id == target_user_id,
+        )
+        .values(assigned_staff_id=None)
+    )
+    await db.commit()
+    await db.refresh(membership)
+    return await _build_member_response(db, membership, user)
+
+
+async def reactivate_organization_member(
+    db: AsyncSession, org_id: UUID, target_user_id: UUID
+) -> OrganizationMemberResponse:
+    """Reactivate an inactive organization membership."""
+    await get_organization_by_id(db, org_id)
+    row = (
+        await db.execute(
+            select(OrganizationMembership, User)
+            .join(User, OrganizationMembership.user_id == User.id)
+            .where(
+                OrganizationMembership.organization_id == org_id,
+                OrganizationMembership.user_id == target_user_id,
+            )
+            .with_for_update(of=OrganizationMembership)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization membership not found.",
+        )
+
+    membership, user = row
+    if membership.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Membership is already active.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Underlying user account is inactive.",
+        )
+
+    membership.is_active = True
+    db.add(membership)
+    await db.commit()
+    await db.refresh(membership)
+    return await _build_member_response(db, membership, user)
