@@ -407,6 +407,7 @@ async def skip_token(
             "status": token.status.value,
             "counter_id": str(token.counter_id) if token.counter_id else None,
         },
+        notify_org=token.counter_id is not None,
     )
     await publish_queue_event(
         event_type="queue_updated",
