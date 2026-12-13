@@ -22,3 +22,22 @@ class StaffTokenResponse(BaseModel):
     service_started_at: datetime | None = None
     completed_at: datetime | None = None
     cancelled_at: datetime | None = None
+
+
+class StaffCounterSnapshot(BaseModel):
+    counter_id: UUID
+    active_token: StaffTokenResponse | None = None
+
+
+class StaffServiceQueueSnapshot(BaseModel):
+    queue_id: UUID
+    service_id: UUID
+    service_name: str
+    status: str
+    waiting_count: int
+    waiting_tokens: list[StaffTokenResponse]
+
+
+class StaffQueueSnapshotResponse(BaseModel):
+    counters: list[StaffCounterSnapshot]
+    queues: list[StaffServiceQueueSnapshot]
