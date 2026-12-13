@@ -1,6 +1,6 @@
 # QueueLess — Database Schema Design
 
-PostgreSQL is the **single source of truth** for all persistent application state. All tables use UUID primary keys (or bigint for high-volume event logs where appropriate) and include `created_at` / `updated_at` timestamps in UTC.
+PostgreSQL is the **single source of truth** for all persistent application state. Tables use UUID primary keys and UTC timestamps. Append-only event records use `created_at` without an `updated_at` field. Refresh tokens are stored only as hashes.
 
 ---
 
@@ -137,7 +137,7 @@ In-app notifications delivered to customers.
 - `is_read` (Boolean, Default: `false`)
 - `created_at` (Timestamp, Not Null)
 
-### 2.11 `prediction_records`
+### 2.11 `refresh_sessions`\nStores revocable refresh-token sessions; only a hash of the refresh token is persisted.\n- `id` (UUID, PK)\n- `user_id` (UUID, FK -> `users.id`, Not Null, Indexed)\n- `token_hash` (String, Unique, Not Null)\n- `expires_at` (Timestamp, Not Null)\n- `revoked_at` (Timestamp, Nullable)\n- `created_at` (Timestamp, Not Null)\n\n### 2.12 `prediction_records`
 Stores ML wait-time predictions alongside actual outcomes for model evaluation.
 - `id` (UUID, PK)
 - `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
