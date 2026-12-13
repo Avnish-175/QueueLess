@@ -55,6 +55,7 @@ QueueLess/
 │   │   ├── realtime/        # WebSocket manager & Redis Pub/Sub bridge
 │   │   ├── schemas/         # Pydantic request/response schemas
 │   │   └── services/        # Domain business logic services
+│   ├── main.py                # FastAPI entry point (/health)
 │   └── requirements.txt
 ├── frontend/                # React + Vite (JS/JSX) + Tailwind CSS
 │   ├── src/
@@ -68,7 +69,7 @@ QueueLess/
 │   ├── package.json
 │   └── vite.config.js
 ├── docs/                    # Architecture, schema, API, WS, and roadmap docs
-├── infra/                   # Local infrastructure (Docker Compose for Postgres & Redis)
+├── docker-compose.yml       # Local PostgreSQL 16 + Redis 7 services
 ├── .env.example
 └── .gitignore
 ```
