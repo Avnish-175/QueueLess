@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "postgresql+asyncpg://queueless:queueless_password@localhost:5432/queueless_db"
     REDIS_URL: str = "redis://localhost:6379/0"
+    ML_MODEL_DIR: str = "./ml_models"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

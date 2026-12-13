@@ -6,6 +6,7 @@ from app.api.v1.routes import (
     auth,
     counters,
     organizations,
+    predictions,
     queues,
     services,
     staff_queues,
@@ -21,4 +22,5 @@ api_router.include_router(services.router)
 api_router.include_router(counters.router)
 api_router.include_router(queues.router)
 api_router.include_router(staff_queues.router)
+api_router.include_router(predictions.router)
 api_router.include_router(ws.router)

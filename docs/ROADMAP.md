@@ -25,10 +25,10 @@
   - Staff Console (call next, serve, skip, recall, counter toggle)
   - Admin Dashboard (manage services/counters/staff, Recharts analytics)
 
-## Phase 6: ML Wait-Time Prediction Engine
-- Extract historical features from `ServiceSession` and `QueueEvent`.
-- Train and persist Scikit-learn regression model via Joblib.
-- Integrate predictions into token responses and `PredictionRecord`.
+## Phase 6: ML Wait-Time Prediction Engine (Implemented)
+- Target variable: actual elapsed minutes between `joined_at` and `service_started_at`.
+- Chronological train/validation split comparing Historical-Average baseline, `RandomForestRegressor`, `GradientBoostingRegressor`, and `HistGradientBoostingRegressor` (MAE, RMSE, R²).
+- Joblib model persistence with workload-based fallback when no trained model artifact exists.
 
 ## Phase 7: QueueLess AI Assistant (Ollama + Qwen)
 - Integrate local Ollama Qwen model with controlled backend tool-calling.
