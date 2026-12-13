@@ -28,8 +28,9 @@ async def get_token_prediction(
 
 @router.post("/organizations/{org_id}/retrain", response_model=RetrainResponse)
 async def retrain_model(
+    org_id: UUID,
     _admin: OrganizationMembership = Depends(require_org_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Trigger supervised model retraining from completed PostgreSQL records."""
-    return await retrain_from_database(db)
+    """Trigger supervised model retraining from completed PostgreSQL records for this org."""
+    return await retrain_from_database(db, org_id)

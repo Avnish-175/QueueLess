@@ -12,6 +12,7 @@ class TokenPredictionResponse(BaseModel):
     estimated_wait_minutes: float
     expected_service_start_at: datetime
     uncertainty_range_minutes: list[float]
+    uncertainty_note: str | None = None
     source: str
     model_version: str | None = None
 

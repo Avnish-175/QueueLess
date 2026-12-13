@@ -1,19 +1,18 @@
-"""Feature extraction for waiting-time prediction (no data leakage)."""
+"""Feature extraction for waiting-time prediction (org-isolated, no data leakage)."""
 
 import hashlib
 from datetime import datetime
 from uuid import UUID
 
 import pandas as pd
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.organization import Counter, CounterStatus, Service
-from app.models.queue import Queue, QueueToken, TokenStatus
+from app.models.organization import Service
+from app.models.queue import Queue, QueueEvent, QueueEventType, QueueToken, TokenStatus
 
 FEATURE_COLUMNS = [
     "waiting_ahead",
-    "active_counters",
     "estimated_service_minutes",
     "hist_avg_duration_minutes",
     "recent_avg_duration_minutes",
@@ -31,13 +30,17 @@ def encode_service_code(code_prefix: str) -> int:
 
 
 async def _get_service_duration_stats(
-    db: AsyncSession, service_id: UUID, before_time: datetime | None = None
+    db: AsyncSession,
+    organization_id: UUID,
+    service_id: UUID,
+    before_time: datetime | None = None,
 ) -> tuple[float | None, float | None]:
-    """Return (historical_avg_minutes, recent_10_avg_minutes) for completed tokens."""
+    """Return (historical_avg_minutes, recent_10_avg_minutes) for completed org tokens."""
     stmt = (
         select(QueueToken.service_started_at, QueueToken.completed_at)
         .join(Queue, QueueToken.queue_id == Queue.id)
         .where(
+            Queue.organization_id == organization_id,
             Queue.service_id == service_id,
             QueueToken.status == TokenStatus.SERVED,
             QueueToken.service_started_at.is_not(None),
@@ -65,53 +68,47 @@ async def _get_service_duration_stats(
 async def extract_live_features(
     db: AsyncSession, token: QueueToken, queue: Queue, service: Service
 ) -> dict[str, float]:
-    """Extract prediction-time features for an active QueueToken."""
+    """Extract prediction-time features for a waiting QueueToken."""
     waiting_ahead = (
         await db.execute(
             select(func.count(QueueToken.id)).where(
                 QueueToken.queue_id == queue.id,
-                QueueToken.status == TokenStatus.WAITING,
+                QueueToken.status.in_((TokenStatus.WAITING, TokenStatus.CALLED)),
                 QueueToken.token_number < token.token_number,
             )
         )
     ).scalar_one()
 
-    active_counters = (
-        await db.execute(
-            select(func.count(Counter.id)).where(
-                Counter.organization_id == queue.organization_id,
-                Counter.primary_service_id == service.id,
-                Counter.status == CounterStatus.OPEN,
-            )
-        )
-    ).scalar_one()
-
-    hist_avg, recent_avg = await _get_service_duration_stats(db, service.id)
+    hist_avg, recent_avg = await _get_service_duration_stats(
+        db, queue.organization_id, service.id
+    )
     est = float(service.estimated_service_minutes)
     hist_val = hist_avg if hist_avg is not None else est
     recent_val = recent_avg if recent_avg is not None else hist_val
-    workload = (waiting_ahead * hist_val) / max(active_counters, 1)
+    workload = float(waiting_ahead) * float(hist_val)
 
     return {
         "waiting_ahead": float(waiting_ahead),
-        "active_counters": float(active_counters),
         "estimated_service_minutes": est,
         "hist_avg_duration_minutes": float(hist_val),
         "recent_avg_duration_minutes": float(recent_val),
-        "queue_workload": float(workload),
+        "queue_workload": workload,
         "hour_of_day": float(token.joined_at.hour),
         "day_of_week": float(token.joined_at.weekday()),
         "service_code_id": float(encode_service_code(service.code_prefix)),
     }
 
 
-async def build_training_dataframe(db: AsyncSession) -> pd.DataFrame:
-    """Build chronological supervised training dataset from completed tokens."""
+async def build_training_dataframe(
+    db: AsyncSession, organization_id: UUID
+) -> pd.DataFrame:
+    """Build chronological supervised training dataset for a single organization."""
     stmt = (
         select(QueueToken, Queue, Service)
         .join(Queue, QueueToken.queue_id == Queue.id)
         .join(Service, Queue.service_id == Service.id)
         .where(
+            Queue.organization_id == organization_id,
             QueueToken.joined_at.is_not(None),
             QueueToken.service_started_at.is_not(None),
             QueueToken.service_started_at >= QueueToken.joined_at,
@@ -126,6 +123,14 @@ async def build_training_dataframe(db: AsyncSession) -> pd.DataFrame:
             token.service_started_at - token.joined_at
         ).total_seconds() / 60.0
 
+        skipped_before = exists(
+            select(QueueEvent.id).where(
+                QueueEvent.queue_token_id == QueueToken.id,
+                QueueEvent.event_type == QueueEventType.TOKEN_SKIPPED,
+                QueueEvent.created_at <= token.joined_at,
+            )
+        )
+
         waiting_ahead = (
             await db.execute(
                 select(func.count(QueueToken.id)).where(
@@ -135,28 +140,30 @@ async def build_training_dataframe(db: AsyncSession) -> pd.DataFrame:
                         QueueToken.service_started_at.is_(None)
                         | (QueueToken.service_started_at > token.joined_at)
                     ),
+                    (
+                        QueueToken.cancelled_at.is_(None)
+                        | (QueueToken.cancelled_at > token.joined_at)
+                    ),
+                    ~skipped_before,
                 )
             )
         ).scalar_one()
 
         hist_avg, recent_avg = await _get_service_duration_stats(
-            db, service.id, before_time=token.joined_at
+            db, organization_id, service.id, before_time=token.joined_at
         )
         est = float(service.estimated_service_minutes)
         hist_val = hist_avg if hist_avg is not None else est
         recent_val = recent_avg if recent_avg is not None else hist_val
-        # Historical open-counter count is not logged; default to 1.0
-        active_counters = 1.0
-        workload = (waiting_ahead * hist_val) / active_counters
+        workload = float(waiting_ahead) * float(hist_val)
 
         records.append(
             {
                 "waiting_ahead": float(waiting_ahead),
-                "active_counters": active_counters,
                 "estimated_service_minutes": est,
                 "hist_avg_duration_minutes": float(hist_val),
                 "recent_avg_duration_minutes": float(recent_val),
-                "queue_workload": float(workload),
+                "queue_workload": workload,
                 "hour_of_day": float(token.joined_at.hour),
                 "day_of_week": float(token.joined_at.weekday()),
                 "service_code_id": float(encode_service_code(service.code_prefix)),

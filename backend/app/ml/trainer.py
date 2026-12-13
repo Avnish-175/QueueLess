@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import UUID
 
 import joblib
 import numpy as np
@@ -33,11 +34,11 @@ class HistoricalAverageBaseline(BaseEstimator, RegressorMixin):
         return np.full(shape=(len(X),), fill_value=self.mean_, dtype=float)
 
 
-def get_model_path() -> Path:
-    return Path(settings.ML_MODEL_DIR) / MODEL_FILENAME
+def get_model_path(organization_id: UUID) -> Path:
+    return Path(settings.ML_MODEL_DIR) / f"org_{organization_id}" / MODEL_FILENAME
 
 
-def train_and_select_model(df: pd.DataFrame) -> dict:
+def train_and_select_model(df: pd.DataFrame, organization_id: UUID) -> dict:
     """Train candidate models on chronological split, evaluate, and persist best."""
     if len(df) < MIN_TRAINING_SAMPLES:
         return {
@@ -106,7 +107,7 @@ def train_and_select_model(df: pd.DataFrame) -> dict:
         "sample_count": len(df),
     }
 
-    model_path = get_model_path()
+    model_path = get_model_path(organization_id)
     model_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(artifact, model_path)
 
@@ -120,7 +121,7 @@ def train_and_select_model(df: pd.DataFrame) -> dict:
     }
 
 
-async def retrain_from_database(db: AsyncSession) -> dict:
-    """Extract historical data from PostgreSQL and run the training pipeline."""
-    df = await build_training_dataframe(db)
-    return train_and_select_model(df)
+async def retrain_from_database(db: AsyncSession, organization_id: UUID) -> dict:
+    """Extract historical data for an organization and run the training pipeline."""
+    df = await build_training_dataframe(db, organization_id)
+    return train_and_select_model(df, organization_id)
