@@ -63,7 +63,42 @@ export default function StaffDashboardPage() {
       path: `/organizations/${selectedOrgId}`,
       getToken,
       onStatusChange: setWsStatus,
-      onEvent: () => {
+      onEvent: (event) => {
+        const counterId = event?.data?.counter_id;
+        const tokenId = event?.token_id;
+        const eventType = event?.event;
+
+        if (counterId && tokenId) {
+          if (["token_called", "token_recalled"].includes(eventType)) {
+            setActiveTokensByCounter((prev) => ({
+              ...prev,
+              [counterId]: {
+                ...(prev[counterId] || {}),
+                id: tokenId,
+                token_code: event.data.token_code,
+                counter_id: counterId,
+                status: "called",
+              },
+            }));
+          } else if (eventType === "service_started") {
+            setActiveTokensByCounter((prev) => ({
+              ...prev,
+              [counterId]: {
+                ...(prev[counterId] || {}),
+                id: tokenId,
+                token_code: event.data.token_code,
+                counter_id: counterId,
+                status: "serving",
+              },
+            }));
+          } else if (["service_completed", "token_skipped"].includes(eventType)) {
+            setActiveTokensByCounter((prev) => {
+              const next = { ...prev };
+              delete next[counterId];
+              return next;
+            });
+          }
+        }
         loadOrgData();
       },
     });
