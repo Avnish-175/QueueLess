@@ -14,7 +14,7 @@ async def chat_with_ollama(
     messages: list[dict],
     tools: list[dict] | None = None,
 ) -> dict:
-    """Send a chat completion request to local Ollama and return the response JSON."""
+    """Send a chat completion request to local Ollama and validate its response."""
     url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
     payload: dict = {
         "model": settings.OLLAMA_MODEL,
@@ -30,7 +30,18 @@ async def chat_with_ollama(
         ) as client:
             response = await client.post(url, json=payload)
             response.raise_for_status()
-            return response.json()
+            data = response.json()
+            if (
+                not isinstance(data, dict)
+                or not isinstance(data.get("message"), dict)
+                or not isinstance(data["message"].get("content", ""), str)
+                or (
+                    "tool_calls" in data["message"]
+                    and not isinstance(data["message"]["tool_calls"], list)
+                )
+            ):
+                raise ValueError("Unexpected Ollama response structure.")
+            return data
     except httpx.TimeoutException as exc:
         logger.warning("Ollama request timed out: %s", exc)
         raise HTTPException(
