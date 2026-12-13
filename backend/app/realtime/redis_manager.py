@@ -55,8 +55,8 @@ class RedisManager:
                 self._client = client
                 await client.ping()
                 pubsub = client.pubsub()
-                await pubsub.psubscribe(f"{CHANNEL_PREFIX}*")
                 self._pubsub = pubsub
+                await pubsub.psubscribe(f"{CHANNEL_PREFIX}*")
                 delay = INITIAL_RETRY_SECONDS
                 logger.info("Redis Pub/Sub connected.")
                 async for message in pubsub.listen():
