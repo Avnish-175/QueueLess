@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-QueueLess is a modular monolithic web application for smart queue management. It replaces physical waiting lines with digital tokens, queue tracking, real-time updates, future wait-time prediction, and a controlled AI assistant. The initial demonstration domain is a hospital/clinic.
+QueueLess is a modular monolithic web application for smart queue management. It replaces physical waiting lines with digital tokens, queue tracking, real-time updates, wait-time prediction, operational analytics, and a controlled AI assistant. The initial demonstration domain is a hospital/clinic.
 
 ## 2. Architectural Principles
 
