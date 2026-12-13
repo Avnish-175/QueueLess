@@ -252,10 +252,34 @@ async def get_my_active_tokens(
         .order_by(QueueToken.joined_at.desc())
     )
     rows = (await db.execute(stmt)).all()
+    if not rows:
+        return []
+
+    waiting_queue_ids = [
+        queue.id for token, queue, _svc in rows if token.status == TokenStatus.WAITING
+    ]
+    waiting_numbers_by_queue: dict[UUID, list[int]] = {}
+    if waiting_queue_ids:
+        wq_rows = (
+            await db.execute(
+                select(QueueToken.queue_id, QueueToken.token_number)
+                .where(
+                    QueueToken.queue_id.in_(waiting_queue_ids),
+                    QueueToken.status == TokenStatus.WAITING,
+                )
+                .order_by(QueueToken.token_number.asc())
+            )
+        ).all()
+        for q_id, t_num in wq_rows:
+            waiting_numbers_by_queue.setdefault(q_id, []).append(t_num)
 
     results: list[TokenDetailResponse] = []
     for token, queue, service in rows:
-        pos = await _calculate_waiting_position(db, queue.id, token)
+        if token.status == TokenStatus.WAITING:
+            nums = waiting_numbers_by_queue.get(queue.id, [])
+            pos = 1 + sum(1 for n in nums if n < token.token_number)
+        else:
+            pos = None
         results.append(
             TokenDetailResponse(
                 id=token.id,

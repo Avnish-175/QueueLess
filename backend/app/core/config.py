@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables."""
 
 from pydantic import model_validator
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,15 @@ class Settings(BaseSettings):
     OLLAMA_TIMEOUT_SECONDS: int = 60
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_production_secret(self) -> "Settings":
+        if (
+            self.APP_ENV.lower() == "production"
+            and self.SECRET_KEY.startswith("change-this")
+        ):
+            raise ValueError("SECRET_KEY must be changed in production.")
+        return self
 
     @model_validator(mode="after")
     def validate_production_security(self):

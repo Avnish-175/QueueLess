@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.ai_service import run_ai_chat
 from app.auth.dependencies import get_current_user
+from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.ai import (
@@ -21,7 +22,11 @@ from app.services import ai_approval_service
 router = APIRouter(prefix="/ai", tags=["AI Assistant"])
 
 
-@router.post("/chat", response_model=AIChatResponse)
+@router.post(
+    "/chat",
+    response_model=AIChatResponse,
+    dependencies=[Depends(rate_limit("ai_chat", max_requests=20, window_seconds=60))],
+)
 async def ai_chat(
     payload: AIChatRequest,
     current_user: User = Depends(get_current_user),
