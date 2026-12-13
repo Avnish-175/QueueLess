@@ -112,8 +112,15 @@ export function AuthProvider({ children }) {
     if (refreshToken && accessToken) {
       try {
         await logoutUser(refreshToken, accessToken);
-      } catch {
-        // Ignore network errors during logout cleanup.
+      } catch (err) {
+        if (err.status === 401) {
+          try {
+            const refreshed = await refreshAccessToken(refreshToken);
+            await logoutUser(refreshed.refresh_token, refreshed.access_token);
+          } catch {
+            // Local credentials are still cleared if the session cannot be revoked.
+          }
+        }
       }
     }
     clearSession();
