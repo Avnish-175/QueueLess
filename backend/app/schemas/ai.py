@@ -21,7 +21,7 @@ class PendingApprovalSummary(BaseModel):
 
 class AIChatResponse(BaseModel):
     reply: str
-    pending_approvals: list[PendingApprovalSummary] = []
+    pending_approvals: list[PendingApprovalSummary] = Field(default_factory=list)
 
 
 class AIApprovalResponse(BaseModel):
