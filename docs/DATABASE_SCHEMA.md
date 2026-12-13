@@ -1,6 +1,6 @@
 # QueueLess — Database Schema Design
 
-PostgreSQL is the **single source of truth** for all persistent application state. All tables use UUID primary keys (or bigint for high-volume event logs where appropriate) and include `created_at` / `updated_at` timestamps in UTC.
+PostgreSQL is the **single source of truth** for persistent application state. UUID primary keys are used throughout. Timestamps are stored in UTC unless a field explicitly represents a local business date.
 
 ---
 
@@ -10,41 +10,37 @@ PostgreSQL is the **single source of truth** for all persistent application stat
 User 1---* OrganizationMembership *---1 Organization
 Organization 1---* Service 1---* Queue 1---* QueueToken
 Organization 1---* Counter
-Service *---* Counter (via CounterService or primary service_id)
+Service 1---* Counter (primary service)
 QueueToken 1---* QueueEvent
-QueueToken 1---0..1 ServiceSession
-QueueToken 1---* PredictionRecord
-User 1---* Notification
+QueueToken 1---0..1 ServiceSession (planned)
+QueueToken 1---* PredictionRecord (planned)
+User 1---* Notification (planned)
 ```
-
----
 
 ## 2. Core Entities
 
 ### 2.1 `users`
-Stores all platform accounts (customers, staff, administrators).
+Platform accounts for customers, staff, and administrators.
 - `id` (UUID, PK)
-- `email` (String, Unique, Not Null, Indexed)
+- `email` (String, Unique, Not Null)
 - `password_hash` (String, Not Null)
 - `full_name` (String, Not Null)
 - `phone` (String, Nullable)
-- `global_role` (Enum: `customer`, `staff`, `admin`, Default: `customer`)
 - `is_active` (Boolean, Default: `true`)
 - `created_at`, `updated_at` (Timestamp)
+- **Note:** There is no global staff/admin role. Customer access is account-based; staff/admin authorization comes from an active organization membership.
 
 ### 2.2 `organizations`
-Represents a clinic, hospital, or service center.
 - `id` (UUID, PK)
 - `name` (String, Not Null)
-- `slug` (String, Unique, Not Null, Indexed)
-- `description` (Text, Nullable)
-- `address` (String, Nullable)
-- `timezone` (String, Default: `UTC`)
+- `slug` (String, Unique, Not Null)
+- `description`, `address` (Nullable)
+- `timezone` (String, Default: `UTC`; used to derive the queue's business date)
 - `is_active` (Boolean, Default: `true`)
 - `created_at`, `updated_at` (Timestamp)
 
 ### 2.3 `organization_memberships`
-Maps users to organizations with organization-scoped roles for data isolation.
+Organization-scoped staff/admin authorization.
 - `id` (UUID, PK)
 - `user_id` (UUID, FK -> `users.id`, Not Null)
 - `organization_id` (UUID, FK -> `organizations.id`, Not Null)
@@ -54,94 +50,58 @@ Maps users to organizations with organization-scoped roles for data isolation.
 - **Constraint:** Unique(`user_id`, `organization_id`)
 
 ### 2.4 `services`
-Services offered by an organization (e.g., *General Consultation*, *Blood Lab*, *Pharmacy*).
 - `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `name` (String, Not Null)
-- `code_prefix` (String(5), Not Null — e.g., `"GC"`, `"LAB"`)
-- `description` (Text, Nullable)
+- `organization_id` (UUID, FK -> `organizations.id`, Not Null)
+- `name`, `code_prefix` (String, Not Null)
+- `description` (Nullable)
 - `estimated_service_minutes` (Integer, Default: `10`)
 - `is_active` (Boolean, Default: `true`)
 - `created_at`, `updated_at` (Timestamp)
 
 ### 2.5 `counters`
-Physical or virtual service counters/rooms within an organization.
+A counter serves one primary service in the initial implementation.
 - `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `service_id` (UUID, FK -> `services.id`, Nullable)
-- `name` (String, Not Null — e.g., `"Counter 1"`, `"Room 204"`)
-- `status` (Enum: `open`, `paused`, `closed`, Default: `closed`)
+- `organization_id` (UUID, FK -> `organizations.id`, Not Null)
+- `primary_service_id` (UUID, FK -> `services.id`, Not Null; deletion restricted)
+- `name` (String, Not Null)
+- `status` (Enum: `open`, `paused`, `closed`)
 - `assigned_staff_id` (UUID, FK -> `users.id`, Nullable)
 - `created_at`, `updated_at` (Timestamp)
 
-### 2.6 `queues` (Implemented in Phase 3)
-Active daily queue instances for a service, keyed by `(organization_id, service_id, queue_date)`.
+### 2.6 `queues` (Phase 3)
+One daily queue per organization/service/business date.
 - `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `service_id` (UUID, FK -> `services.id`, Not Null, Indexed)
-- `queue_date` (Date, Not Null, Indexed — computed in organization's timezone)
-- `status` (Enum: `open`, `paused`, `closed`, Default: `open`)
+- `organization_id` (UUID, FK -> `organizations.id`, Not Null)
+- `service_id` (UUID, FK -> `services.id`, Not Null)
+- `queue_date` (Date, Not Null; derived using organization timezone)
+- `status` (Enum: `open`, `paused`, `closed`)
 - `last_token_number` (Integer, Default: `0`)
 - `created_at`, `updated_at` (Timestamp)
 - **Constraint:** Unique(`organization_id`, `service_id`, `queue_date`)
 
-### 2.7 `queue_tokens` (Implemented in Phase 3)
-Individual customer tickets in a queue.
+### 2.7 `queue_tokens` (Phase 3)
 - `id` (UUID, PK)
-- `queue_id` (UUID, FK -> `queues.id`, Not Null, Indexed)
-- `customer_id` (UUID, FK -> `users.id`, Not Null, Indexed)
+- `queue_id` (UUID, FK -> `queues.id`, Not Null)
+- `customer_id` (UUID, FK -> `users.id`, Not Null)
 - `token_number` (Integer, Not Null)
-- `token_code` (String(20), Not Null — e.g., `"GC001"`)
-- `status` (Enum: `waiting`, `called`, `serving`, `served`, `skipped`, `cancelled`, Default: `waiting`, Indexed)
+- `token_code` (String(20), Not Null)
+- `status` (Enum: `waiting`, `called`, `serving`, `served`, `skipped`, `cancelled`)
 - `joined_at` (Timestamp, Not Null)
-- `called_at`, `service_started_at`, `completed_at`, `cancelled_at` (Timestamp, Nullable)
+- `called_at`, `service_started_at`, `completed_at`, `cancelled_at` (Nullable timestamps)
 - `created_at`, `updated_at` (Timestamp)
 - **Constraints:**
   - Unique(`queue_id`, `token_number`)
-  - Partial Unique Index `uq_active_customer_queue_token` on (`queue_id`, `customer_id`) `WHERE status IN ('waiting', 'called', 'serving')`
+  - Partial unique index `uq_active_customer_queue_token` on (`queue_id`, `customer_id`) while status is `waiting`, `called`, or `serving`.
 
-### 2.8 `queue_events` (Implemented in Phase 3)
-Immutable audit log of all token status transitions.
+### 2.8 `queue_events` (Phase 3)
+Append-only application audit records for token lifecycle changes.
 - `id` (UUID, PK)
-- `queue_token_id` (UUID, FK -> `queue_tokens.id`, Not Null, Indexed)
-- `event_type` (Enum: `token_created`, `token_cancelled`, `token_called`, `service_started`, `service_completed`, `token_skipped`, `token_recalled`, Not Null)
-- `previous_status` (String(32), Nullable)
-- `new_status` (String(32), Not Null)
+- `queue_token_id` (UUID, FK -> `queue_tokens.id`, Not Null)
+- `event_type` (Enum: `token_created`, `token_cancelled`, `token_called`, `service_started`, `service_completed`, `token_skipped`, `token_recalled`)
+- `previous_status`, `new_status` (String)
 - `performed_by` (UUID, FK -> `users.id`, Nullable)
 - `metadata` (JSONB, Nullable)
-- `created_at` (Timestamp, Not Null, Indexed)
-
-### 2.9 `service_sessions`
-Tracks actual service duration at a counter for staff metrics and ML feature engineering.
-- `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `service_id` (UUID, FK -> `services.id`, Not Null)
-- `counter_id` (UUID, FK -> `counters.id`, Not Null)
-- `staff_id` (UUID, FK -> `users.id`, Not Null)
-- `token_id` (UUID, FK -> `queue_tokens.id`, Unique, Not Null)
-- `started_at` (Timestamp, Not Null)
-- `ended_at` (Timestamp, Nullable)
-- `duration_seconds` (Integer, Nullable)
-
-### 2.10 `notifications`
-In-app notifications delivered to customers.
-- `id` (UUID, PK)
-- `user_id` (UUID, FK -> `users.id`, Not Null, Indexed)
-- `organization_id` (UUID, FK -> `organizations.id`, Nullable)
-- `token_id` (UUID, FK -> `queue_tokens.id`, Nullable)
-- `title` (String, Not Null)
-- `message` (Text, Not Null)
-- `is_read` (Boolean, Default: `false`)
 - `created_at` (Timestamp, Not Null)
 
-### 2.11 `prediction_records`
-Stores ML wait-time predictions alongside actual outcomes for model evaluation.
-- `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `service_id` (UUID, FK -> `services.id`, Not Null)
-- `token_id` (UUID, FK -> `queue_tokens.id`, Not Null, Indexed)
-- `predicted_wait_seconds` (Integer, Not Null)
-- `actual_wait_seconds` (Integer, Nullable)
-- `model_version` (String, Not Null)
-- `features_json` (JSONB, Nullable)
-- `created_at` (Timestamp, Not Null)
+### 2.9 Future-phase entities
+`service_sessions`, `notifications`, and `prediction_records` are planned for later phases and are not part of the Phase 2/3 schema migrations yet.
