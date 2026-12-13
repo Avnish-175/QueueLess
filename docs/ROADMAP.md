@@ -22,17 +22,17 @@
 - Counter-scoped staff event visibility, reconnect handling, and frontend WebSocket client.
 
 ## Phase 6: ML Waiting-Time Prediction (Implemented; runtime verification pending)
-- Organization-scoped CPU scikit-learn models trained on join-to-service-start durations.
-- Join-time feature reconstruction, remaining-wait inference, versioned model artifacts, and heuristic fallback.
+- Organization-scoped CPU scikit-learn models, join-time feature reconstruction, remaining-wait inference, and fallback.
 
 ## Phase 7: Analytics & Reporting (Implemented; runtime verification pending)
-- Staff daily summary: token lifecycle counts, average wait/service duration, and counter availability.
-- Admin historical daily reports for inclusive date ranges up to 90 days.
-- Organization timezone-aware date boundaries; metrics computed from PostgreSQL records.
+- Staff daily summaries and admin historical reports up to 90 days.
+- Organization timezone-aware date boundaries.
 
 ## Phase 8: Controlled AI Assistant
-- Local Ollama/Qwen assistant with authenticated, role-aware backend tools.
-- Explicit approval for actions that mutate queue or organization state.
+- Phase 8A backend implemented; runtime verification pending.
+- Local Ollama/Qwen assistant with authenticated allow-listed read-only tools.
+- Persistent five-minute approval workflow for queue mutations, membership revalidation, and single-use resolution.
+- Phase 8B pending: frontend chat interface and approval controls.
 
 ## Phase 9: Frontend Portals & Integration
 - Customer queue discovery and token tracking.
@@ -40,5 +40,5 @@
 - Responsive React + Tailwind UI connected to REST and WebSocket APIs.
 
 ## Phase 10: Security, Optimization & Portfolio Readiness
-- Review authorization boundaries, query performance, error handling, and documentation.
-- Verify complete user flows and prepare project demonstration materials.
+- Review authorization, query performance, error handling, and documentation.
+- Verify complete user flows and prepare demonstration materials.
