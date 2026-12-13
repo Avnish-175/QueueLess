@@ -1,1 +1,1 @@
-// Application pages (Auth, Customer, Staff, Admin) will be added in Phase 2+.
+export { default as AssistantPage } from "./AssistantPage.jsx";
