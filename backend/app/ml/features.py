@@ -12,6 +12,8 @@ from sqlalchemy.orm import aliased
 from app.models.organization import Counter, CounterStatus, Service
 from app.models.queue import Queue, QueueEvent, QueueEventType, QueueToken, TokenStatus
 
+FEATURE_SCHEMA_VERSION = 2
+
 FEATURE_COLUMNS = [
     "waiting_ahead",
     "estimated_service_minutes",
