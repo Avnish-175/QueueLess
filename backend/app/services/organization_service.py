@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.organization import (
     Counter,
     CounterStatus,
+    MembershipRole,
     Organization,
     OrganizationMembership,
     Service,
@@ -177,7 +178,11 @@ async def create_counter(
 
 
 async def update_counter_status(
-    db: AsyncSession, org_id: UUID, counter_id: UUID, new_status: CounterStatus
+    db: AsyncSession,
+    org_id: UUID,
+    counter_id: UUID,
+    new_status: CounterStatus,
+    membership: OrganizationMembership,
 ) -> Counter:
     result = await db.execute(
         select(Counter).where(
@@ -189,6 +194,15 @@ async def update_counter_status(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Counter not found in this organization.",
+        )
+
+    if (
+        membership.role != MembershipRole.ADMIN
+        and counter.assigned_staff_id != membership.user_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not assigned to manage this counter.",
         )
 
     counter.status = new_status
