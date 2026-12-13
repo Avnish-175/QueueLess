@@ -4,7 +4,7 @@
 
 ## Core Capabilities
 - **Customers:** Register/log in, discover organizations and services, join digital queues, track token status and waiting position in real time, and cancel eligible tokens.
-- **Staff / Operators:** View configured counters, call the next token, start/complete service, skip or recall tokens, and manage assigned counter availability.
+- **Staff / Operators:** View assigned counters and their active tokens, inspect waiting queues, call the next token, start/complete service, skip or recall tokens, and manage assigned counter availability.
 - **Administrators:** Manage services and counters, retrain organization-scoped ML models, and monitor daily queue performance and historical analytics. Counter assignment is supported by the API; staff membership provisioning is not yet exposed.
 - **Real-time updates:** Authenticated WebSocket streams deliver token and queue events. Redis Pub/Sub distributes events across backend workers.
 - **Wait-time prediction:** Organization-scoped CPU scikit-learn models estimate remaining wait; a transparent heuristic is used when a compatible trained model is unavailable.
