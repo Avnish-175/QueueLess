@@ -24,7 +24,8 @@ import StatusBadge from "../components/common/StatusBadge.jsx";
 import { useAuth } from "../context/index.js";
 
 function toDateInput(date) {
-  return date.toISOString().slice(0, 10);
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 10);
 }
 
 function MetricCard({ label, value, detail }) {
