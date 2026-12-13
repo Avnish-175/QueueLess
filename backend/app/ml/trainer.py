@@ -17,7 +17,7 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.ml.features import FEATURE_COLUMNS, build_training_dataframe
+from app.ml.features import FEATURE_COLUMNS, FEATURE_SCHEMA_VERSION, build_training_dataframe
 
 MIN_TRAINING_SAMPLES = 20
 MODEL_FILENAME = "wait_time_model.joblib"
@@ -101,6 +101,7 @@ def train_and_select_model(df: pd.DataFrame, organization_id: UUID) -> dict:
         "model_name": best_name,
         "model_version": version,
         "feature_columns": FEATURE_COLUMNS,
+        "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "validation_metrics": results[best_name],
         "all_candidates": results,
         "trained_at": datetime.now(timezone.utc).isoformat(),
