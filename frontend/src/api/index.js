@@ -1,1 +1,1 @@
-// HTTP and WebSocket API client services will be added in Phase 2+.
+export { createQueueSocket } from "./wsClient.js";

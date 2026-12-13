@@ -10,6 +10,7 @@ from app.api.v1.routes import (
     services,
     staff_queues,
     users,
+    ws,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -20,3 +21,4 @@ api_router.include_router(services.router)
 api_router.include_router(counters.router)
 api_router.include_router(queues.router)
 api_router.include_router(staff_queues.router)
+api_router.include_router(ws.router)

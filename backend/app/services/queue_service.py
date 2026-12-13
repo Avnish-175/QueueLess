@@ -19,6 +19,10 @@ from app.models.queue import (
     QueueToken,
     TokenStatus,
 )
+from app.realtime.event_publisher import (
+    publish_queue_event,
+    publish_waiting_positions,
+)
 from app.schemas.queue import (
     QueueServiceSummary,
     QueueStatusResponse,
@@ -205,6 +209,23 @@ async def join_queue(
 
     await db.refresh(token)
     position = await _calculate_waiting_position(db, queue.id, token)
+
+    await publish_queue_event(
+        event_type="token_joined",
+        organization_id=organization_id,
+        queue_id=queue.id,
+        token_id=token.id,
+        data={"token_code": token.token_code, "status": token.status.value},
+    )
+    await publish_queue_event(
+        event_type="queue_updated",
+        organization_id=organization_id,
+        queue_id=queue.id,
+        notify_token=False,
+        data={"status": queue.status.value},
+    )
+    await publish_waiting_positions(db, queue.id, organization_id)
+
     return TokenResponse(
         id=token.id,
         queue_id=token.queue_id,
@@ -350,6 +371,18 @@ async def cancel_token(
     db.add(event)
     await db.commit()
     await db.refresh(token)
+
+    queue = (
+        await db.execute(select(Queue).where(Queue.id == token.queue_id))
+    ).scalar_one()
+    await publish_queue_event(
+        event_type="queue_updated",
+        organization_id=queue.organization_id,
+        queue_id=queue.id,
+        token_id=token.id,
+        data={"token_code": token.token_code, "status": token.status.value},
+    )
+    await publish_waiting_positions(db, queue.id, queue.organization_id)
 
     return TokenCancelResponse(
         id=token.id,

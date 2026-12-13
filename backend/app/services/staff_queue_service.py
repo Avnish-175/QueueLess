@@ -23,6 +23,10 @@ from app.models.queue import (
     QueueToken,
     TokenStatus,
 )
+from app.realtime.event_publisher import (
+    publish_queue_event,
+    publish_waiting_positions,
+)
 from app.services.queue_service import _get_business_date
 
 
@@ -209,6 +213,25 @@ async def call_next_token(
         ) from exc
 
     await db.refresh(token)
+    await publish_queue_event(
+        event_type="token_called",
+        organization_id=org_id,
+        queue_id=queue.id,
+        token_id=token.id,
+        data={
+            "token_code": token.token_code,
+            "counter_id": str(counter.id),
+            "counter_name": counter.name,
+        },
+    )
+    await publish_queue_event(
+        event_type="queue_updated",
+        organization_id=org_id,
+        queue_id=queue.id,
+        notify_token=False,
+        data={"status": queue.status.value},
+    )
+    await publish_waiting_positions(db, queue.id, org_id)
     return token
 
 
@@ -248,6 +271,13 @@ async def start_service(
     )
     await db.commit()
     await db.refresh(token)
+    await publish_queue_event(
+        event_type="service_started",
+        organization_id=org_id,
+        queue_id=token.queue_id,
+        token_id=token.id,
+        data={"token_code": token.token_code, "status": token.status.value},
+    )
     return token
 
 
@@ -287,6 +317,20 @@ async def complete_service(
     )
     await db.commit()
     await db.refresh(token)
+    await publish_queue_event(
+        event_type="service_completed",
+        organization_id=org_id,
+        queue_id=token.queue_id,
+        token_id=token.id,
+        data={"token_code": token.token_code, "status": token.status.value},
+    )
+    await publish_queue_event(
+        event_type="queue_updated",
+        organization_id=org_id,
+        queue_id=token.queue_id,
+        notify_token=False,
+        data={"token_id": str(token.id)},
+    )
     return token
 
 
@@ -324,6 +368,21 @@ async def skip_token(
     )
     await db.commit()
     await db.refresh(token)
+    await publish_queue_event(
+        event_type="token_skipped",
+        organization_id=org_id,
+        queue_id=token.queue_id,
+        token_id=token.id,
+        data={"token_code": token.token_code, "status": token.status.value},
+    )
+    await publish_queue_event(
+        event_type="queue_updated",
+        organization_id=org_id,
+        queue_id=token.queue_id,
+        notify_token=False,
+        data={"token_id": str(token.id)},
+    )
+    await publish_waiting_positions(db, token.queue_id, org_id)
     return token
 
 
@@ -359,4 +418,11 @@ async def recall_token(
     )
     await db.commit()
     await db.refresh(token)
+    await publish_queue_event(
+        event_type="token_recalled",
+        organization_id=org_id,
+        queue_id=token.queue_id,
+        token_id=token.id,
+        data={"token_code": token.token_code, "status": token.status.value},
+    )
     return token
