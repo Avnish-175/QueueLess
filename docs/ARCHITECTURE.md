@@ -68,7 +68,12 @@ Later phases:
 
 ## 5. Future Staff Queue Operations
 
-Staff queue operations are planned for a later phase. They will require active organization membership, counter assignment/availability checks, atomic token state transitions, and audit events. They are not implemented by the Phase 3 customer queue API.
+### 4.2 Staff Token Processing & Multi-Counter Flow (Phase 4)
+1. Staff sends `POST /api/v1/organizations/{org_id}/counters/{counter_id}/call-next`.
+2. API layer verifies active `staff` or `admin` `OrganizationMembership` for `org_id`.
+3. `staff_queue_service` locks the `Counter` row (`SELECT ... FOR UPDATE`), verifies it is `open` and has no active (`called`/`serving`) token, and locks the next `waiting` `QueueToken` (`FOR UPDATE SKIP LOCKED`) for the counter's `primary_service_id` and current business date.
+4. The token transitions `waiting -> called` with `counter_id` set, and a `QueueEvent` (`token_called`) is committed in the same transaction.
+5. Subsequent staff actions enforce strict state transitions (`called -> serving`, `serving -> served`, `waiting/called -> skipped`, `called -> called` for recall) under row-level locks, with PostgreSQL partial unique index `uq_active_counter_token` guaranteeing at most one active token per counter.
 
 ## 6. Future Real-Time, ML, and AI Flows
 

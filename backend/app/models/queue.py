@@ -112,6 +112,14 @@ class QueueToken(Base, TimestampMixin):
             unique=True,
             postgresql_where=text("status IN ('waiting', 'called', 'serving')"),
         ),
+        Index(
+            "uq_active_counter_token",
+            "counter_id",
+            unique=True,
+            postgresql_where=text(
+                "status IN ('called', 'serving') AND counter_id IS NOT NULL"
+            ),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -128,6 +136,12 @@ class QueueToken(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
         nullable=False,
+    )
+    counter_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("counters.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
     )
     token_number: Mapped[int] = mapped_column(Integer, nullable=False)
     token_code: Mapped[str] = mapped_column(String(20), nullable=False)

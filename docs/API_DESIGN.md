@@ -56,12 +56,12 @@ All REST endpoints are versioned under `/api/v1` and use JSON request/response b
 - `POST /queues/tokens/{token_id}/cancel` — Cancel an active `waiting` token (`Customer` owner).
 - `GET /queues/{queue_id}/status` — Get live queue status, service info, waiting count, and customer's position if active (`Customer`).
 
-### 2.7 Staff Queue Operations (`/api/v1/staff/queues`)
-- `GET /staff/queues/{queue_id}/tokens` — View active waiting/called/skipped tokens (`Staff`).
-- `POST /staff/queues/{queue_id}/call-next` — Call the next waiting token to a counter (`Staff`).
-- `POST /staff/tokens/{token_id}/serve` — Mark a called/serving token as `served` (`Staff`).
-- `POST /staff/tokens/{token_id}/skip` — Mark a called token as `skipped` (`Staff`).
-- `POST /staff/tokens/{token_id}/recall` — Recall a `skipped` or `called` token (`Staff`).
+### 2.7 Staff Queue Operations (`/api/v1/organizations/{org_id}` — Implemented in Phase 4)
+- `POST /organizations/{org_id}/counters/{counter_id}/call-next` — Atomically call the next `waiting` token for the counter's primary service (`Staff`).
+- `POST /organizations/{org_id}/tokens/{token_id}/start-service` — Transition `called -> serving` (`Staff`).
+- `POST /organizations/{org_id}/tokens/{token_id}/complete` — Transition `serving -> served` (`Staff`).
+- `POST /organizations/{org_id}/tokens/{token_id}/skip` — Transition `waiting`/`called -> skipped` (`Staff`).
+- `POST /organizations/{org_id}/tokens/{token_id}/recall` — Recall a `called` token (`called -> called` with `token_recalled` event) (`Staff`).
 
 ### 2.8 Notifications (`/api/v1/notifications`)
 - `GET /notifications` — List notifications for the authenticated user (`Customer`).

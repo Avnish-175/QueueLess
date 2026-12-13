@@ -79,10 +79,11 @@ One daily queue per organization/service/business date.
 - `created_at`, `updated_at` (Timestamp)
 - **Constraint:** Unique(`organization_id`, `service_id`, `queue_date`)
 
-### 2.7 `queue_tokens` (Phase 3)
+### 2.7 `queue_tokens` (Phase 3, updated in Phase 4)
 - `id` (UUID, PK)
 - `queue_id` (UUID, FK -> `queues.id`, Not Null)
 - `customer_id` (UUID, FK -> `users.id`, Not Null)
+- `counter_id` (UUID, FK -> `counters.id`, Nullable, On Delete `SET NULL` — assigned when called by a counter)
 - `token_number` (Integer, Not Null)
 - `token_code` (String(20), Not Null)
 - `status` (Enum: `waiting`, `called`, `serving`, `served`, `skipped`, `cancelled`)
@@ -92,6 +93,7 @@ One daily queue per organization/service/business date.
 - **Constraints:**
   - Unique(`queue_id`, `token_number`)
   - Partial unique index `uq_active_customer_queue_token` on (`queue_id`, `customer_id`) while status is `waiting`, `called`, or `serving`.
+  - Partial unique index `uq_active_counter_token` on (`counter_id`) while status is `called` or `serving` and `counter_id IS NOT NULL`.
 
 ### 2.8 `queue_events` (Phase 3)
 Append-only application audit records for token lifecycle changes.
