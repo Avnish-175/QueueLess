@@ -5,6 +5,7 @@ import {
   createQueueSocket,
   fetchOrganizationCounters,
   fetchOrganizationServices,
+  fetchStaffQueueSnapshot,
   recallToken,
   skipToken,
   startTokenService,
@@ -24,6 +25,7 @@ export default function StaffDashboardPage() {
   const [counters, setCounters] = useState([]);
   const [servicesById, setServicesById] = useState({});
   const [activeTokensByCounter, setActiveTokensByCounter] = useState({});
+  const [waitingQueues, setWaitingQueues] = useState([]);
   const [wsStatus, setWsStatus] = useState("disconnected");
   const [loading, setLoading] = useState(true);
   const [busyCounterId, setBusyCounterId] = useState(null);
@@ -36,11 +38,20 @@ export default function StaffDashboardPage() {
     }
     setError("");
     try {
-      const [cnts, svcs] = await Promise.all([
+      const [cnts, svcs, snapshot] = await Promise.all([
         fetchOrganizationCounters(selectedOrgId, accessToken),
         fetchOrganizationServices(selectedOrgId),
+        fetchStaffQueueSnapshot(selectedOrgId, accessToken),
       ]);
       setCounters(cnts || []);
+      const activeByCounter = {};
+      (snapshot?.counters || []).forEach((item) => {
+        if (item.active_token) {
+          activeByCounter[item.counter_id] = item.active_token;
+        }
+      });
+      setActiveTokensByCounter(activeByCounter);
+      setWaitingQueues(snapshot?.queues || []);
       const map = {};
       (svcs || []).forEach((s) => {
         map[s.id] = s;
@@ -331,6 +342,64 @@ export default function StaffDashboardPage() {
           })}
         </div>
       )}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Waiting Queues</h2>
+            <p className="text-xs text-slate-500">
+              Today's waiting customers for services handled by your assigned counters.
+            </p>
+          </div>
+          <span className="text-xs text-slate-500">
+            {waitingQueues.reduce((total, queue) => total + queue.waiting_count, 0)} waiting
+          </span>
+        </div>
+        {waitingQueues.length === 0 ? (
+          <p className="py-5 text-center text-sm text-slate-500">
+            No active service queues for your assigned counters today.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {waitingQueues.map((queue) => (
+              <div key={queue.queue_id} className="rounded-lg border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-slate-900">{queue.service_name}</h3>
+                    <p className="text-xs text-slate-500 capitalize">Queue {queue.status}</p>
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                    {queue.waiting_count} waiting
+                  </span>
+                </div>
+                {queue.waiting_tokens.length === 0 ? (
+                  <p className="text-xs text-slate-500">No customers are waiting.</p>
+                ) : (
+                  <ol className="divide-y divide-slate-100">
+                    {queue.waiting_tokens.map((token, index) => (
+                      <li key={token.id} className="flex items-center justify-between py-2 text-sm">
+                        <span className="text-slate-500">#{index + 1}</span>
+                        <span className="font-semibold text-slate-900">{token.token_code}</span>
+                        <span className="text-xs text-slate-500">
+                          Joined {new Date(token.joined_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {queue.waiting_count > queue.waiting_tokens.length && (
+                  <p className="text-xs text-slate-500">
+                    Showing the first {queue.waiting_tokens.length} of {queue.waiting_count} waiting tokens.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
