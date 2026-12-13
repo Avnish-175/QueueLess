@@ -66,7 +66,8 @@ async def _ensure_membership(
             OrganizationMembership.organization_id == org_id,
         )
     )
-    if result.scalar_one_or_none() is None:
+    membership = result.scalar_one_or_none()
+    if membership is None:
         db.add(
             OrganizationMembership(
                 user_id=user_id,
@@ -75,6 +76,12 @@ async def _ensure_membership(
                 is_active=True,
             )
         )
+    else:
+        # Explicit seeding restores the expected demo role without changing
+        # the existing user's password or unrelated account data.
+        membership.role = role
+        membership.is_active = True
+        db.add(membership)
 
 
 async def seed() -> None:
