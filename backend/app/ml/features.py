@@ -1,4 +1,4 @@
-"""Feature extraction for waiting-time prediction (org-isolated, no data leakage)."""
+"""Feature extraction for wait-time prediction with join-time snapshots."""
 
 import hashlib
 from datetime import datetime
@@ -7,8 +7,9 @@ from uuid import UUID
 import pandas as pd
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.models.organization import Service
+from app.models.organization import Counter, CounterStatus, Service
 from app.models.queue import Queue, QueueEvent, QueueEventType, QueueToken, TokenStatus
 
 FEATURE_COLUMNS = [
@@ -35,7 +36,7 @@ async def _get_service_duration_stats(
     service_id: UUID,
     before_time: datetime | None = None,
 ) -> tuple[float | None, float | None]:
-    """Return (historical_avg_minutes, recent_10_avg_minutes) for completed org tokens."""
+    """Return completed service-duration averages known by before_time."""
     stmt = (
         select(QueueToken.service_started_at, QueueToken.completed_at)
         .join(Queue, QueueToken.queue_id == Queue.id)
@@ -60,39 +61,73 @@ async def _get_service_duration_stats(
     ]
     if not durations:
         return None, None
-    hist_avg = sum(durations) / len(durations)
-    recent_avg = sum(durations[:10]) / len(durations[:10])
-    return hist_avg, recent_avg
+    return sum(durations) / len(durations), sum(durations[:10]) / min(len(durations), 10)
+
+
+async def _count_waiting_ahead_at_join(
+    db: AsyncSession, queue_id: UUID, token_number: int, joined_at: datetime
+) -> int:
+    """Reconstruct tokens still ahead at this token's join timestamp."""
+    candidate = aliased(QueueToken)
+    skipped_before = exists(
+        select(QueueEvent.id).where(
+            QueueEvent.queue_token_id == candidate.id,
+            QueueEvent.event_type == QueueEventType.TOKEN_SKIPPED,
+            QueueEvent.created_at <= joined_at,
+        )
+    )
+    stmt = select(func.count(candidate.id)).where(
+        candidate.queue_id == queue_id,
+        candidate.token_number < token_number,
+        candidate.joined_at < joined_at,
+        (
+            candidate.service_started_at.is_(None)
+            | (candidate.service_started_at > joined_at)
+        ),
+        candidate.cancelled_at.is_(None) | (candidate.cancelled_at > joined_at),
+        ~skipped_before,
+    )
+    return int((await db.execute(stmt)).scalar_one())
+
+
+async def count_current_waiting_ahead(
+    db: AsyncSession, token: QueueToken
+) -> int:
+    """Count currently waiting/called tokens ahead; used only by live fallback."""
+    result = await db.execute(
+        select(func.count(QueueToken.id)).where(
+            QueueToken.queue_id == token.queue_id,
+            QueueToken.token_number < token.token_number,
+            QueueToken.status.in_((TokenStatus.WAITING, TokenStatus.CALLED)),
+        )
+    )
+    return int(result.scalar_one())
 
 
 async def extract_live_features(
     db: AsyncSession, token: QueueToken, queue: Queue, service: Service
 ) -> dict[str, float]:
-    """Extract prediction-time features for a waiting QueueToken."""
-    waiting_ahead = (
-        await db.execute(
-            select(func.count(QueueToken.id)).where(
-                QueueToken.queue_id == queue.id,
-                QueueToken.status.in_((TokenStatus.WAITING, TokenStatus.CALLED)),
-                QueueToken.token_number < token.token_number,
-            )
-        )
-    ).scalar_one()
+    """Build the same join-time feature snapshot used by supervised training.
 
-    hist_avg, recent_avg = await _get_service_duration_stats(
-        db, queue.organization_id, service.id
+    The model predicts total wait from joined_at. The predictor subtracts elapsed
+    time since joined_at to produce the remaining-wait estimate.
+    """
+    waiting_ahead = await _count_waiting_ahead_at_join(
+        db, queue.id, token.token_number, token.joined_at
     )
-    est = float(service.estimated_service_minutes)
-    hist_val = hist_avg if hist_avg is not None else est
-    recent_val = recent_avg if recent_avg is not None else hist_val
-    workload = float(waiting_ahead) * float(hist_val)
+    hist_avg, recent_avg = await _get_service_duration_stats(
+        db, queue.organization_id, service.id, before_time=token.joined_at
+    )
+    estimated = float(service.estimated_service_minutes)
+    historical = hist_avg if hist_avg is not None else estimated
+    recent = recent_avg if recent_avg is not None else historical
 
     return {
         "waiting_ahead": float(waiting_ahead),
-        "estimated_service_minutes": est,
-        "hist_avg_duration_minutes": float(hist_val),
-        "recent_avg_duration_minutes": float(recent_val),
-        "queue_workload": workload,
+        "estimated_service_minutes": estimated,
+        "hist_avg_duration_minutes": float(historical),
+        "recent_avg_duration_minutes": float(recent),
+        "queue_workload": float(waiting_ahead) * float(historical),
         "hour_of_day": float(token.joined_at.hour),
         "day_of_week": float(token.joined_at.weekday()),
         "service_code_id": float(encode_service_code(service.code_prefix)),
@@ -102,7 +137,7 @@ async def extract_live_features(
 async def build_training_dataframe(
     db: AsyncSession, organization_id: UUID
 ) -> pd.DataFrame:
-    """Build chronological supervised training dataset for a single organization."""
+    """Build organization-scoped chronological training data using join-time features."""
     stmt = (
         select(QueueToken, Queue, Service)
         .join(Queue, QueueToken.queue_id == Queue.id)
@@ -119,55 +154,30 @@ async def build_training_dataframe(
     records: list[dict[str, float]] = []
 
     for token, queue, service in rows:
-        target_wait = (
-            token.service_started_at - token.joined_at
-        ).total_seconds() / 60.0
-
-        skipped_before = exists(
-            select(QueueEvent.id).where(
-                QueueEvent.queue_token_id == QueueToken.id,
-                QueueEvent.event_type == QueueEventType.TOKEN_SKIPPED,
-                QueueEvent.created_at <= token.joined_at,
-            )
+        waiting_ahead = await _count_waiting_ahead_at_join(
+            db, queue.id, token.token_number, token.joined_at
         )
-
-        waiting_ahead = (
-            await db.execute(
-                select(func.count(QueueToken.id)).where(
-                    QueueToken.queue_id == queue.id,
-                    QueueToken.joined_at < token.joined_at,
-                    (
-                        QueueToken.service_started_at.is_(None)
-                        | (QueueToken.service_started_at > token.joined_at)
-                    ),
-                    (
-                        QueueToken.cancelled_at.is_(None)
-                        | (QueueToken.cancelled_at > token.joined_at)
-                    ),
-                    ~skipped_before,
-                )
-            )
-        ).scalar_one()
-
         hist_avg, recent_avg = await _get_service_duration_stats(
             db, organization_id, service.id, before_time=token.joined_at
         )
-        est = float(service.estimated_service_minutes)
-        hist_val = hist_avg if hist_avg is not None else est
-        recent_val = recent_avg if recent_avg is not None else hist_val
-        workload = float(waiting_ahead) * float(hist_val)
+        estimated = float(service.estimated_service_minutes)
+        historical = hist_avg if hist_avg is not None else estimated
+        recent = recent_avg if recent_avg is not None else historical
+        target_total_wait = (
+            token.service_started_at - token.joined_at
+        ).total_seconds() / 60.0
 
         records.append(
             {
                 "waiting_ahead": float(waiting_ahead),
-                "estimated_service_minutes": est,
-                "hist_avg_duration_minutes": float(hist_val),
-                "recent_avg_duration_minutes": float(recent_val),
-                "queue_workload": workload,
+                "estimated_service_minutes": estimated,
+                "hist_avg_duration_minutes": float(historical),
+                "recent_avg_duration_minutes": float(recent),
+                "queue_workload": float(waiting_ahead) * float(historical),
                 "hour_of_day": float(token.joined_at.hour),
                 "day_of_week": float(token.joined_at.weekday()),
                 "service_code_id": float(encode_service_code(service.code_prefix)),
-                "target_wait_minutes": float(target_wait),
+                "target_wait_minutes": float(target_total_wait),
             }
         )
 
