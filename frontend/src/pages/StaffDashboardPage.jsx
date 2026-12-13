@@ -160,6 +160,12 @@ export default function StaffDashboardPage() {
             const service = servicesById[counter.primary_service_id];
             const activeToken = activeTokensByCounter[counter.id];
             const isAssignedToMe = counter.assigned_staff_id === user?.id;
+            const isAdminForOrg = staffMemberships.some(
+              (membership) =>
+                membership.organization_id === selectedOrgId &&
+                membership.role === "admin"
+            );
+            const canOperate = isAssignedToMe || isAdminForOrg;
             const busy = busyCounterId === counter.id;
 
             return (
@@ -184,19 +190,21 @@ export default function StaffDashboardPage() {
                   <StatusBadge status={counter.status} />
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  {["open", "paused", "closed"].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      disabled={busy || counter.status === st}
-                      onClick={() => handleCounterStatus(counter.id, st)}
-                      className="px-2.5 py-1 rounded border border-slate-200 text-xs font-medium capitalize text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                    >
-                      Set {st}
-                    </button>
-                  ))}
-                </div>
+                {canOperate && (
+                  <div className="flex flex-wrap gap-2">
+                    {["open", "paused", "closed"].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={busy || counter.status === st}
+                        onClick={() => handleCounterStatus(counter.id, st)}
+                        className="px-2.5 py-1 rounded border border-slate-200 text-xs font-medium capitalize text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        Set {st}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <div className="border-t border-slate-100 pt-3 space-y-3">
                   {activeToken ? (
@@ -275,11 +283,11 @@ export default function StaffDashboardPage() {
                   ) : (
                     <button
                       type="button"
-                      disabled={busy || counter.status !== "open"}
+                      disabled={!canOperate || busy || counter.status !== "open"}
                       onClick={() => handleCallNext(counter.id)}
                       className="w-full rounded-lg bg-slate-900 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
                     >
-                      {busy ? "Calling..." : "Call Next Token"}
+                      {!canOperate ? "Not assigned to this counter" : busy ? "Calling..." : "Call Next Token"}
                     </button>
                   )}
                 </div>
