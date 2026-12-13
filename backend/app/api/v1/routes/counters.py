@@ -49,12 +49,12 @@ async def update_counter_status(
     org_id: UUID,
     counter_id: UUID,
     payload: CounterStatusUpdateRequest,
-    _staff: OrganizationMembership = Depends(require_org_staff),
+    membership: OrganizationMembership = Depends(require_org_staff),
     db: AsyncSession = Depends(get_db),
 ):
-    """Open, pause, or close a counter (Staff or Admin)."""
+    """Open, pause, or close an assigned counter (Staff) or any org counter (Admin)."""
     return await organization_service.update_counter_status(
-        db, org_id, counter_id, payload.status
+        db, org_id, counter_id, payload.status, membership
     )
 
 
