@@ -2,93 +2,83 @@
 
 ## 1. System Overview
 
-**QueueLess** is a modular monolithic web application for smart queue management. It replaces physical waiting lines with digital tokens, live queue tracking, ML-based wait-time estimation, and an AI assistant.
+**QueueLess** is a modular monolithic web application for smart queue management. It replaces physical waiting lines with digital tokens, queue tracking, future wait-time prediction, and a controlled AI assistant.
 
-The initial demonstration domain is a **hospital / clinic** (e.g., General Consultation, Blood Lab, Pharmacy, Radiology), while the data model and services are domain-agnostic so any multi-service organization (banks, government offices, universities) can use the same platform.
+The initial demonstration domain is a **hospital / clinic**, while the data model is designed for other multi-service organizations.
 
 ---
 
 ## 2. Architectural Principles
 
-1. **Modular Monolith (No Microservices):** All backend modules live in a single FastAPI codebase with strict internal boundaries. This keeps deployment, local development, and debugging practical.
+1. **Modular Monolith:** All backend modules live in one FastAPI codebase. No microservices are required for this portfolio project.
 2. **Layered Backend:**
-   - **API Layer (`app/api/`):** HTTP/WebSocket routing, request validation (Pydantic), and dependency injection. Must not contain business logic.
-   - **Auth & RBAC (`app/auth/`):** JWT authentication, password hashing, and role/organization-scoped authorization.
-   - **Service Layer (`app/services/`):** Domain orchestration, organization/service/counter management, notifications.
-   - **Queue Engine (`app/queue/`):** Token issuance, state transitions (`waiting`, `called`, `serving`, `served`, `skipped`, `cancelled`), and queue ordering.
+   - **API Layer (`app/api/`):** HTTP routing, Pydantic validation, and dependency injection.
+   - **Auth & RBAC (`app/auth/`):** JWT authentication, password hashing, and organization-scoped authorization.
+   - **Service Layer (`app/services/`):** Business logic for authentication, organizations, queues, and tokens.
    - **Data Layer (`app/db/`, `app/models/`):** SQLAlchemy ORM models and async PostgreSQL session management.
-3. **PostgreSQL as Single Source of Truth:** All authoritative queue state, tokens, events, and historical records are persisted in PostgreSQL.
-4. **Redis for Ephemeral & Real-Time Concerns:** Redis is used strictly for:
-   - Caching frequently read queue summaries
-   - Pub/Sub event broadcasting across WebSocket workers
-   - API rate limiting
-   Redis must **never** be the authoritative store for queue tokens or queue state.
-5. **Isolated ML Prediction Engine (`app/ml/`):** Predicts actual time until service begins using historical `ServiceSession` and `QueueEvent` data. It is decoupled from queue-processing logic and invoked via a clean interface.
-6. **Controlled AI Assistant (`app/ai/`):** Uses Ollama (lightweight Qwen model) with a strict tool-calling boundary. The assistant retrieves live data only through authorized backend tools—it never has direct database access.
+   - Future `app/realtime/`, `app/ml/`, and `app/ai/` modules provide WebSocket, prediction, and assistant capabilities in their respective phases.
+3. **PostgreSQL as Single Source of Truth:** Queue records, tokens, and audit events are persisted in PostgreSQL.
+4. **Redis is Deferred:** Redis is not required by the current Phase 1–3 implementation. It is planned for a later real-time phase for ephemeral caching, Pub/Sub fanout, and rate limiting; it will not become the authoritative queue store.
+5. **Wait-Time Prediction:** The planned predictor estimates actual time from joining until service begins, using historical service and queue-event data. It remains isolated from core queue processing.
+6. **Controlled AI Assistant:** The planned Ollama-based assistant will use authorized backend tools. It will not have direct database access or unrestricted mutation privileges.
 
 ---
 
 ## 3. High-Level Component Diagram
 
 ```text
-+-------------------------------------------------------------------+
-|                        Frontend (React + Vite)                    |
-|   Customer Portal  |  Staff Console  |  Admin Dashboard  |  AI UI |
-|   (Tailwind CSS, Recharts, REST Client, WebSocket Client)         |
-+---------------------------------+---------------------------------+
-                                  | HTTPS (REST) + WSS (WebSockets)
-                                  v
-+-------------------------------------------------------------------+
-|                   FastAPI Modular Monolith (Backend)              |
-|                                                                   |
-|  +-------------+   +-------------+   +-------------------------+  |
-|  | API Routes  |-->| Auth / RBAC |-->| Domain Services         |  |
-|  +-------------+   +-------------+   +------------+------------+  |
-|                                                   |               |
-|         +-------------------+---------------------+               |
-|         v                   v                     v               |
-|  +-------------+   +-----------------+   +---------------------+  |
-|  |Queue Engine |   |Realtime Manager |   |Analytics / ML / AI  |  |
-|  +------+------+   +--------+--------+   +----------+----------+  |
-|         |                   |                       |             |
-+---------+-------------------+-----------------------+-------------+
-          |                   |                       |
-          v                   v                       v
-  +---------------+   +---------------+      +-------------------+
-  |  PostgreSQL   |   |     Redis     |      |  Ollama (Qwen)    |
-  | (Source of    |   | (Pub/Sub,     |      |  (Local LLM via   |
-  |  Truth)       |   |  Cache, Rate) |      |   HTTP API)       |
-  +---------------+   +---------------+      +-------------------+
++-----------------------------------------------+
+|             Frontend (React + Vite)           |
+|       Customer | Staff | Admin interfaces    |
++----------------------+------------------------+
+                       | HTTPS / REST
+                       v
++-----------------------------------------------+
+|              FastAPI Modular Monolith         |
+|                                               |
+|  API Routes -> Auth / RBAC -> Services        |
+|                            |                  |
+|                            v                  |
+|                    SQLAlchemy ORM             |
++----------------------------+------------------+
+                             |
+                             v
+                    +----------------+
+                    |   PostgreSQL   |
+                    | Source of Truth|
+                    +----------------+
+
+Later phases:
+  Redis       -> WebSocket Pub/Sub, cache, rate limits
+  Scikit-learn-> Wait-time prediction
+  Ollama      -> Tool-enabled AI assistant
 ```
 
 ---
 
-## 4. Core Data Flows
+## 4. Implemented Phase 3 Data Flow: Customer Joins a Queue
 
-### 4.1 Customer Joins a Queue
-1. Customer sends `POST /api/v1/queues/{queue_id}/tokens` via the React frontend.
-2. API layer authenticates the user and delegates to `QueueService`.
-3. `QueueEngine` validates queue status (`open`), generates the next sequential token number (e.g., `A-014`), inserts `QueueToken` and `QueueEvent` (`joined`) into PostgreSQL.
-4. `MLPredictor` (or fallback heuristic) estimates wait time and stores a `PredictionRecord`.
-5. `RealtimeManager` publishes `queue.updated` to Redis Pub/Sub; connected WebSocket clients for that queue/organization receive the update.
+1. An authenticated customer sends `POST /api/v1/queues/join` with `organization_id` and `service_id`.
+2. The API authenticates the customer and delegates to the queue service.
+3. The service validates the active organization and service, then derives the business date using the organization's timezone.
+4. The service safely obtains the daily queue row and locks it with PostgreSQL `SELECT ... FOR UPDATE`.
+5. The next sequential token number is allocated while holding the lock. The token and its `token_created` audit event are committed in the same transaction.
+6. A partial unique index prevents a customer from holding more than one active token in the same daily queue.
+7. The API returns the token code and dynamically calculated waiting position.
 
-### 4.2 Staff Calls Next Token
-1. Staff sends `POST /api/v1/staff/queues/{queue_id}/call-next`.
-2. API layer verifies `staff` or `admin` role for that organization.
-3. `QueueEngine` atomically selects the next `waiting` token in PostgreSQL, transitions it to `called`, assigns it to the staff's `Counter`, and records a `QueueEvent` (`called`) and `ServiceSession`.
-4. `RealtimeManager` broadcasts `token.called` and `queue.updated` via Redis Pub/Sub.
-5. `NotificationService` creates a `Notification` record for the customer.
+## 5. Future Staff Queue Operations
 
-### 4.3 AI Assistant Query
-1. Authenticated user sends a message to `POST /api/v1/ai/chat`.
-2. `AIService` passes the prompt and user context (role, `organization_id`, `user_id`) to the Ollama Qwen model.
-3. If the model requests a tool (e.g., `get_my_active_token` or `get_queue_status`), the backend executes the corresponding authorized service function—enforcing the user's permissions—and returns the structured result to the model.
-4. The model formulates a natural-language response without ever touching SQL or database credentials.
+Staff queue operations are planned for a later phase. They will require active organization membership, counter assignment/availability checks, atomic token state transitions, and audit events. They are not implemented by the Phase 3 customer queue API.
 
----
+## 6. Future Real-Time, ML, and AI Flows
 
-## 5. Multi-Organization & Data Isolation
+- **Real-time:** Redis Pub/Sub will fan out queue changes to WebSocket connections after the Redis integration phase.
+- **ML:** Historical service-start and completion timestamps will support wait-time model training and evaluation.
+- **AI:** Authenticated user requests will be routed through backend tools that enforce the same user and organization permissions as REST endpoints.
 
-- Every `Organization` owns its `Service`, `Counter`, `Queue`, `QueueToken`, and `ServiceSession` records.
-- Staff and Admin permissions are scoped via `OrganizationMembership` (`user_id`, `organization_id`, `role`).
-- Customers can belong to the platform globally and join queues at any public organization, while their tokens and notifications remain isolated to their `user_id`.
+## 7. Multi-Organization & Data Isolation
+
+- Each organization owns its services, counters, and daily queues.
+- Staff/admin access is granted only through an active `OrganizationMembership` for the target organization.
+- Customers can join queues at active organizations and can access their own token details.
+- Queue status responses expose aggregate waiting counts and only the requesting customer's own token details.
