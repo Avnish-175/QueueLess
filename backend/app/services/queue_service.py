@@ -38,8 +38,13 @@ def _get_business_date(timezone_name: str) -> date:
     """Return the current date in the organization's configured timezone."""
     try:
         tz = ZoneInfo(timezone_name)
-    except ZoneInfoNotFoundError:
-        tz = ZoneInfo("UTC")
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        # Never silently use UTC: that could allocate a token to the wrong
+        # business-day queue for an organization with invalid timezone data.
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The organization's timezone configuration is invalid.",
+        ) from exc
     return datetime.now(tz).date()
 
 
@@ -93,7 +98,8 @@ async def _get_or_create_locked_queue(
             db.add(queue)
             await db.flush()
     except IntegrityError:
-        # Another concurrent request created the queue first.
+        # Another concurrent request created the queue first. The savepoint
+        # keeps the outer transaction usable so we can fetch and lock that row.
         pass
 
     result = await db.execute(stmt)
