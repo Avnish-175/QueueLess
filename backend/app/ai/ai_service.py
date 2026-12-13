@@ -179,6 +179,7 @@ async def run_ai_chat(
                     summary = {
                         "approval_id": str(approval.id),
                         "tool_name": approval.tool_name,
+                        "arguments": approval.arguments,
                         "status": approval.status.value,
                         "expires_at": approval.expires_at.isoformat(),
                     }
