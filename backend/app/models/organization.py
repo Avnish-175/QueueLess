@@ -139,11 +139,11 @@ class Counter(Base, TimestampMixin):
         index=True,
         nullable=False,
     )
-    primary_service_id: Mapped[uuid.UUID | None] = mapped_column(
+    primary_service_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("services.id", ondelete="SET NULL"),
+        ForeignKey("services.id", ondelete="RESTRICT"),
         index=True,
-        nullable=True,
+        nullable=False,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     status: Mapped[CounterStatus] = mapped_column(
@@ -159,4 +159,4 @@ class Counter(Base, TimestampMixin):
     )
 
     organization: Mapped["Organization"] = relationship(back_populates="counters")
-    primary_service: Mapped["Service | None"] = relationship(back_populates="counters")
+    primary_service: Mapped["Service"] = relationship(back_populates="counters")
