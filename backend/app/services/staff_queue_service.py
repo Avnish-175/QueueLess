@@ -276,7 +276,11 @@ async def start_service(
         organization_id=org_id,
         queue_id=token.queue_id,
         token_id=token.id,
-        data={"token_code": token.token_code, "status": token.status.value},
+        data={
+            "token_code": token.token_code,
+            "status": token.status.value,
+            "counter_id": str(token.counter_id) if token.counter_id else None,
+        },
     )
     return token
 
@@ -322,7 +326,11 @@ async def complete_service(
         organization_id=org_id,
         queue_id=token.queue_id,
         token_id=token.id,
-        data={"token_code": token.token_code, "status": token.status.value},
+        data={
+            "token_code": token.token_code,
+            "status": token.status.value,
+            "counter_id": str(token.counter_id) if token.counter_id else None,
+        },
     )
     await publish_queue_event(
         event_type="queue_updated",
