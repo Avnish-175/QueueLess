@@ -29,7 +29,7 @@ All REST endpoints are versioned under /api/v1 and use JSON request/response bod
 - POST /organizations/{org_id}/tokens/{token_id}/skip
 - POST /organizations/{org_id}/tokens/{token_id}/recall
 
-Staff operations use active membership and the existing counter assignment/state-transition checks. The staff frontend currently lacks a persisted queue snapshot endpoint to restore the active token after refresh or enumerate the waiting list.
+Staff operations use active membership and counter assignment/state-transition checks. GET /organizations/{org_id}/queue-snapshot returns today's waiting tokens and active called/serving tokens for assigned counters (or all counters for admins). The waiting-token list is capped at 20 per service queue; waiting_count reports the full count.
 
 ### Analytics (/api/v1/organizations/{org_id}/analytics)
 - GET /organizations/{org_id}/analytics/summary — Today's organization-local queue and counter metrics (staff/admin).
