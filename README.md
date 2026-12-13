@@ -8,9 +8,10 @@
 
 - **Customers:** Register/log in, discover organizations and services, join digital queues, track token status and waiting position in real time, and cancel eligible tokens.
 - **Staff / Operators:** View active queues, call the next token, start/complete service, skip or recall tokens, and manage counter availability.
-- **Administrators:** Manage organizations, services, counters, and staff; monitor queue activity and historical analytics.
+- **Administrators:** Manage organizations, services, counters, and staff; monitor daily queue performance and historical analytics.
 - **Real-time updates:** Authenticated WebSocket streams deliver token and queue events. Redis Pub/Sub distributes events across backend workers.
 - **Wait-time prediction:** Organization-scoped CPU scikit-learn models estimate remaining wait; a transparent heuristic is used when a compatible trained model is unavailable.
+- **Analytics & reporting:** Staff can view daily queue summaries; administrators can inspect daily trends for up to 90 days.
 - **Planned intelligence:** A controlled AI assistant is a future phase.
 
 ## Technology Stack
