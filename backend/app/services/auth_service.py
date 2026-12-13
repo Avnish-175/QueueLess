@@ -1,6 +1,7 @@
 """Authentication business logic: registration, login, refresh rotation, logout."""
 
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -19,21 +20,25 @@ from app.models.user import RefreshSession, User
 from app.schemas.auth import RegisterRequest, TokenResponse
 
 
-async def _issue_token_pair(db: AsyncSession, user: User) -> TokenResponse:
-    """Create a new JWT access token and persist a hashed refresh session."""
+async def _issue_token_pair(
+    db: AsyncSession, user: User, *, commit: bool = True
+) -> TokenResponse:
+    """Create a token pair and persist only a hash of the refresh token."""
     access_token = create_access_token(user.id)
     raw_refresh = generate_refresh_token()
     expires_at = datetime.now(timezone.utc) + timedelta(
         days=settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
-
-    session = RefreshSession(
-        user_id=user.id,
-        token_hash=hash_refresh_token(raw_refresh),
-        expires_at=expires_at,
+    db.add(
+        RefreshSession(
+            user_id=user.id,
+            token_hash=hash_refresh_token(raw_refresh),
+            expires_at=expires_at,
+        )
     )
-    db.add(session)
-    await db.commit()
+    await db.flush()
+    if commit:
+        await db.commit()
     return TokenResponse(access_token=access_token, refresh_token=raw_refresh)
 
 
@@ -78,19 +83,20 @@ async def authenticate_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive.",
         )
-
     return await _issue_token_pair(db, user)
 
 
 async def refresh_tokens(db: AsyncSession, raw_refresh_token: str) -> TokenResponse:
-    """Rotate a valid refresh token: revoke the old session and issue a new pair."""
+    """Atomically rotate a refresh token; a token can be consumed only once."""
     token_hash = hash_refresh_token(raw_refresh_token)
     result = await db.execute(
-        select(RefreshSession).where(RefreshSession.token_hash == token_hash)
+        select(RefreshSession)
+        .where(RefreshSession.token_hash == token_hash)
+        .with_for_update()
     )
     session = result.scalar_one_or_none()
-
     now = datetime.now(timezone.utc)
+
     if (
         session is None
         or session.revoked_at is not None
@@ -109,14 +115,18 @@ async def refresh_tokens(db: AsyncSession, raw_refresh_token: str) -> TokenRespo
             detail="User account is inactive or does not exist.",
         )
 
-    # Revoke previous refresh session during rotation
+    # The row lock serializes concurrent refresh attempts. Revocation and
+    # replacement-session insertion commit together in the same transaction.
     session.revoked_at = now
     db.add(session)
+    token_pair = await _issue_token_pair(db, user, commit=False)
+    await db.commit()
+    return token_pair
 
-    return await _issue_token_pair(db, user)
 
-
-async def logout_user(db: AsyncSession, raw_refresh_token: str, user_id) -> None:
+async def logout_user(
+    db: AsyncSession, raw_refresh_token: str, user_id: UUID
+) -> None:
     """Revoke the provided refresh session if it belongs to the user."""
     token_hash = hash_refresh_token(raw_refresh_token)
     result = await db.execute(
