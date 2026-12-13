@@ -5,7 +5,7 @@
 ## Core Capabilities
 - **Customers:** Register/log in, discover organizations and services, join digital queues, track token status and waiting position in real time, and cancel eligible tokens.
 - **Staff / Operators:** View assigned counters and their active tokens, inspect waiting queues, call the next token, start/complete service, skip or recall tokens, and manage assigned counter availability.
-- **Administrators:** Manage services and counters, retrain organization-scoped ML models, and monitor daily queue performance and historical analytics. Counter assignment is supported by the API; staff membership provisioning is not yet exposed.
+- **Administrators:** Manage services and counters, retrain organization-scoped ML models, and monitor daily queue performance and historical analytics. Staff membership provisioning and counter assignment are available in the admin portal.
 - **Real-time updates:** Authenticated WebSocket streams deliver token and queue events. Redis Pub/Sub distributes events across backend workers.
 - **Wait-time prediction:** Organization-scoped CPU scikit-learn models estimate remaining wait; a transparent heuristic is used when a compatible trained model is unavailable.
 - **Analytics & reporting:** Staff can access daily queue summaries; administrators can view daily trends for up to 90 days through the admin dashboard.
@@ -13,7 +13,7 @@
 
 ## Current Integration Notes
 - The staff console loads an initial queue snapshot, restores active called/serving tokens after refresh, and displays the first 20 waiting tokens per service queue.
-- Staff membership creation and organization staff-directory listing are not yet implemented.
+- Organization admins can list members, add existing registered users as STAFF, deactivate/reactivate memberships, and assign active staff to counters. Phase 9 frontend integration is implemented; end-to-end runtime verification remains pending.
 
 ## Technology Stack
 ### Frontend
