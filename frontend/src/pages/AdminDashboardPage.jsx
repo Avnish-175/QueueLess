@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -45,6 +45,9 @@ export default function AdminDashboardPage() {
   const [analyticsSummary, setAnalyticsSummary] = useState(null);
   const [historicalData, setHistoricalData] = useState([]);
   const [analyticsError, setAnalyticsError] = useState("");
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const dataRequestId = useRef(0);
+  const analyticsRequestId = useRef(0);
 
   const [svcForm, setSvcForm] = useState({
     name: "",
@@ -65,6 +68,8 @@ export default function AdminDashboardPage() {
       setLoading(false);
       return;
     }
+    const requestId = ++dataRequestId.current;
+    setLoading(true);
     setError("");
     try {
       const [svcs, cnts, staffList] = await Promise.all([
@@ -72,6 +77,7 @@ export default function AdminDashboardPage() {
         fetchOrganizationCounters(selectedOrgId, accessToken),
         fetchOrganizationStaff(selectedOrgId, accessToken),
       ]);
+      if (requestId !== dataRequestId.current) return;
       setServices(svcs || []);
       setCounters(cnts || []);
       setMembers(staffList || []);
@@ -83,33 +89,51 @@ export default function AdminDashboardPage() {
             : svcs?.[0]?.id || "",
       }));
     } catch (err) {
-      setError(err.message || "Failed to load admin portal.");
+      if (requestId === dataRequestId.current) setError(err.message || "Failed to load admin portal.");
     } finally {
-      setLoading(false);
+      if (requestId === dataRequestId.current) setLoading(false);
     }
-  }, [selectedOrgId, accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedOrgId, accessToken]);
 
   const loadAnalytics = useCallback(async () => {
-    if (!selectedOrgId) return;
+    if (!selectedOrgId) {
+      setAnalyticsSummary(null);
+      setHistoricalData([]);
+      return;
+    }
+    const requestId = ++analyticsRequestId.current;
+    const today = new Date();
+    const toDate = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+    const from = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    from.setDate(from.getDate() - (analyticsDays - 1));
+    const fromDate = [from.getFullYear(), String(from.getMonth() + 1).padStart(2, "0"), String(from.getDate()).padStart(2, "0")].join("-");
+    setAnalyticsLoading(true);
     setAnalyticsError("");
+    setAnalyticsSummary(null);
+    setHistoricalData([]);
     try {
       const [summary, historical] = await Promise.all([
         fetchAnalyticsSummary(selectedOrgId, accessToken),
-        fetchHistoricalAnalytics(selectedOrgId, analyticsDays, accessToken),
+        fetchHistoricalAnalytics(selectedOrgId, fromDate, toDate, accessToken),
       ]);
+      if (requestId !== analyticsRequestId.current) return;
       setAnalyticsSummary(summary);
-      setHistoricalData(historical?.daily_metrics || historical || []);
+      setHistoricalData(Array.isArray(historical?.days) ? historical.days : []);
     } catch (err) {
-      setAnalyticsError(err.message || "Analytics unavailable.");
+      if (requestId === analyticsRequestId.current) setAnalyticsError(err.message || "Analytics unavailable.");
+    } finally {
+      if (requestId === analyticsRequestId.current) setAnalyticsLoading(false);
     }
   }, [selectedOrgId, analyticsDays, accessToken]);
 
   useEffect(() => {
     loadData();
+    return () => { dataRequestId.current += 1; };
   }, [loadData]);
 
   useEffect(() => {
     loadAnalytics();
+    return () => { analyticsRequestId.current += 1; };
   }, [loadAnalytics]);
 
   async function handleCreateService(e) {
@@ -494,9 +518,10 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={loadAnalytics}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              disabled={analyticsLoading}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
-              Refresh
+              {analyticsLoading ? "Refreshing..." : "Refresh"}
             </button>
           </div>
         </div>
@@ -514,13 +539,13 @@ export default function AdminDashboardPage() {
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
               <div className="text-xs text-slate-500">Served Today</div>
               <div className="text-xl font-bold text-emerald-700">
-                {analyticsSummary.served_tokens ?? 0}
+                {analyticsSummary.served ?? 0}
               </div>
             </div>
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
               <div className="text-xs text-slate-500">Avg Wait (min)</div>
               <div className="text-xl font-bold text-slate-900">
-                {analyticsSummary.avg_wait_minutes?.toFixed(1) ?? "0.0"}
+                {analyticsSummary.average_wait_minutes?.toFixed(1) ?? "—"}
               </div>
             </div>
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
@@ -532,7 +557,9 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {historicalData.length > 0 && (
+        {analyticsLoading ? (
+          <LoadingState message="Loading analytics..." />
+        ) : historicalData.length > 0 ? (
           <div className="h-64 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={historicalData}>
@@ -540,10 +567,13 @@ export default function AdminDashboardPage() {
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="served_count" name="Served" fill="#0f172a" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="total_tokens" name="Total tokens" fill="#64748b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="served" name="Served" fill="#0f172a" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-slate-500">No historical queue activity in this date range.</p>
         )}
       </section>
 
