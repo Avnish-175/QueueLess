@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models (PostgreSQL is the single source of truth)."""
 
+from app.models.ai import AIActionApproval, ApprovalStatus
 from app.models.organization import (
     Counter,
     CounterStatus,
@@ -33,4 +34,6 @@ __all__ = [
     "TokenStatus",
     "QueueEvent",
     "QueueEventType",
+    "AIActionApproval",
+    "ApprovalStatus",
 ]

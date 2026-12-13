@@ -75,5 +75,7 @@ All REST endpoints are versioned under `/api/v1` and use JSON request/response b
 - `GET /predictions/tokens/{token_id}` — Estimate **remaining** minutes until service starts. The ML model predicts total wait from `joined_at` using join-time features, then subtracts elapsed time; the heuristic fallback uses current waiting/called tokens and currently open counters. Returns `expected_service_start_at`, an approximate `uncertainty_range_minutes`, `source` (`ml_model`, `fallback_estimate`, `token_called`, or `already_serving`), and `model_version` (`Customer` owner or active `Staff`/`Admin`).
 - `POST /predictions/organizations/{org_id}/retrain` — Trigger supervised model retraining from completed PostgreSQL `QueueToken` records (`Admin`).
 
-### 2.11 AI Assistant (`/api/v1/ai`)
-- `POST /ai/chat` — Send a natural-language query to the QueueLess AI assistant; executes authorized backend tools on behalf of the authenticated user (`Customer` / `Staff` / `Admin`).
+### 2.11 AI Assistant (`/api/v1/ai` — Implemented in Phase 8A)
+- `POST /ai/chat` — Send a natural-language query to the local Ollama (`qwen2.5:1.5b`) assistant; executes allow-listed read-only tools immediately and creates 5-minute pending `AIActionApproval` records for staff mutation tools (`Customer` / `Staff` / `Admin`).
+- `GET /ai/approvals` — List AI action approval requests for the authenticated user.
+- `POST /ai/approvals/{approval_id}/resolve` — Explicitly approve (`{"approve": true}`) or reject (`{"approve": false}`) a pending AI-proposed mutation; executes approved staff actions once via `staff_queue_service` after revalidating membership.
