@@ -369,8 +369,7 @@ async def add_staff_member_by_email(
                 detail="User is already an active member of this organization.",
             )
         membership.is_active = True
-        if membership.role != MembershipRole.ADMIN:
-            membership.role = MembershipRole.STAFF
+        membership.role = MembershipRole.STAFF
         db.add(membership)
         await db.commit()
         await db.refresh(membership)
