@@ -87,7 +87,7 @@ def upgrade() -> None:
         "counters",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, nullable=False),
         sa.Column("organization_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("primary_service_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("services.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("primary_service_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("services.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("name", sa.String(length=120), nullable=False),
         sa.Column("status", sa.Enum("open", "paused", "closed", name="counter_status"), nullable=False, server_default="closed"),
         sa.Column("assigned_staff_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
