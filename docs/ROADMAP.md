@@ -32,12 +32,14 @@
 - Phase 8A backend implemented; runtime verification pending.
 - Local Ollama/Qwen assistant with authenticated allow-listed read-only tools.
 - Persistent five-minute approval workflow for queue mutations, membership revalidation, and single-use resolution.
-- Phase 8B implemented: frontend chat interface and approval controls.
+- Phase 8B frontend chat interface and approval controls implemented.
 
-## Phase 9: Frontend Portals & Integration
-- Customer queue discovery and token tracking.
-- Staff operations console and admin management/analytics dashboard.
-- Responsive React + Tailwind UI connected to REST and WebSocket APIs.
+## Phase 9: Frontend Portals & Integration (Implemented; runtime verification pending)
+- Customer organization/service discovery, queue joining, token tracking, cancellation, and ML wait-time display.
+- Staff counter operations with organization WebSocket updates and assigned-counter UI restrictions.
+- Admin service/counter creation, organization-scoped ML retraining, daily analytics, and historical charts.
+- Authentication context with refresh-token rotation and responsive React + Tailwind UI.
+- Remaining integration gaps: initial staff queue/token snapshot, staff directory/membership provisioning UI, and runtime end-to-end verification.
 
 ## Phase 10: Security, Optimization & Portfolio Readiness
 - Review authorization, query performance, error handling, and documentation.
