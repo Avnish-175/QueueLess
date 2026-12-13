@@ -35,7 +35,7 @@ All REST endpoints are versioned under `/api/v1` and use JSON request/response b
 ### 2.3 Organizations (`/api/v1/organizations`)
 - `GET /organizations` — List active public organizations (`Public` / `Customer`).
 - `GET /organizations/{org_id}` — Get organization details (`Public` / `Customer`).
-- `POST /organizations` — Create an organization (`Admin`).
+- Organization creation is performed only through the explicit bootstrap/seed workflow in this portfolio version; there is no self-service organization creation endpoint.
 - `PATCH /organizations/{org_id}` — Update organization settings (`Admin`).
 - `POST /organizations/{org_id}/staff` — Assign staff/admin membership (`Admin`).
 
