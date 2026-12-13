@@ -26,9 +26,11 @@ class Settings(BaseSettings):
     def validate_production_security(self):
         """Reject development security defaults in production."""
         if self.APP_ENV.strip().lower() in {"production", "prod"}:
+            secret_lower = self.SECRET_KEY.strip().lower()
+            placeholder_markers = ("change-this", "replace-me", "your-secret", "example")
             if (
-                self.SECRET_KEY == "change-this-in-production"
-                or len(self.SECRET_KEY) < 32
+                len(self.SECRET_KEY) < 32
+                or any(marker in secret_lower for marker in placeholder_markers)
             ):
                 raise ValueError(
                     "Production requires a SECRET_KEY of at least 32 characters."
