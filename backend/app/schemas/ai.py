@@ -15,6 +15,7 @@ class AIChatRequest(BaseModel):
 class PendingApprovalSummary(BaseModel):
     approval_id: str
     tool_name: str
+    arguments: dict = Field(default_factory=dict)
     status: str
     expires_at: str
 
