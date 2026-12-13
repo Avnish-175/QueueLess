@@ -4,9 +4,10 @@ Real-time updates are delivered over WebSockets (`/ws`) and fanned out across ba
 
 ## 1. Connection & Authentication
 
-- **Endpoint:** `ws://<host>/ws?token=<access_token>`
-- Clients must present a valid JWT access token during the WebSocket handshake.
-- Upon connection, the server subscribes the socket to channels based on the user's role and requested scope (e.g., `org:{org_id}`, `queue:{queue_id}`, `user:{user_id}`).
+- **Endpoint:** `ws://<host>/ws` (use `wss://` in production).
+- Never place JWTs in the URL query string because URLs may be logged.
+- After connecting, the client sends an initial `auth` message containing its access token. The server validates it before accepting subscriptions; unauthenticated sockets are closed after a short timeout.
+- Clients may request queue/organization subscriptions, but the server derives `user_id` from the validated token and checks organization membership and queue visibility before subscribing. Clients cannot subscribe to arbitrary user channels.
 
 ---
 
