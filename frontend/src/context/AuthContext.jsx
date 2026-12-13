@@ -78,6 +78,21 @@ export function AuthProvider({ children }) {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    function handleTokensRefreshed(event) {
+      const nextAccess = event.detail?.accessToken;
+      const nextRefresh = event.detail?.refreshToken;
+      if (nextAccess) setAccessToken(nextAccess);
+      if (nextRefresh) setRefreshToken(nextRefresh);
+    }
+    window.addEventListener("queueless:tokens-refreshed", handleTokensRefreshed);
+    window.addEventListener("queueless:session-expired", clearSession);
+    return () => {
+      window.removeEventListener("queueless:tokens-refreshed", handleTokensRefreshed);
+      window.removeEventListener("queueless:session-expired", clearSession);
+    };
+  }, [clearSession]);
+
   const login = useCallback(
     async (email, password) => {
       const tokens = await loginUser(email, password);
