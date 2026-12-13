@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from app.models.organization import (
     MembershipRole,
     Organization,
     OrganizationMembership,
+    Service,
 )
 from app.models.queue import (
     Queue,
@@ -468,3 +469,101 @@ async def recall_token(
         },
     )
     return token
+
+
+async def get_staff_queue_snapshot(
+    db: AsyncSession,
+    org_id: UUID,
+    membership: OrganizationMembership,
+) -> dict:
+    """Return today's active tokens and waiting queues visible to this membership."""
+    org = (
+        await db.execute(select(Organization).where(Organization.id == org_id))
+    ).scalar_one_or_none()
+    if org is None or not org.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found or inactive.",
+        )
+
+    counter_stmt = select(Counter).where(Counter.organization_id == org_id)
+    if membership.role != MembershipRole.ADMIN:
+        counter_stmt = counter_stmt.where(
+            Counter.assigned_staff_id == membership.user_id
+        )
+    counters = (await db.execute(counter_stmt.order_by(Counter.name))).scalars().all()
+    counter_ids = [counter.id for counter in counters]
+    service_ids = list({counter.primary_service_id for counter in counters})
+
+    active_by_counter: dict[UUID, QueueToken] = {}
+    if counter_ids:
+        active_tokens = (
+            await db.execute(
+                select(QueueToken)
+                .where(
+                    QueueToken.counter_id.in_(counter_ids),
+                    QueueToken.status.in_((TokenStatus.CALLED, TokenStatus.SERVING)),
+                )
+                .order_by(QueueToken.called_at.desc())
+            )
+        ).scalars().all()
+        for token in active_tokens:
+            active_by_counter.setdefault(token.counter_id, token)
+
+    queue_rows = []
+    if service_ids:
+        queue_rows = (
+            await db.execute(
+                select(Queue, Service.name)
+                .join(Service, Service.id == Queue.service_id)
+                .where(
+                    Queue.organization_id == org_id,
+                    Queue.service_id.in_(service_ids),
+                    Queue.queue_date == _get_business_date(org.timezone),
+                )
+                .order_by(Service.name)
+            )
+        ).all()
+
+    queue_snapshots = []
+    for queue, service_name in queue_rows:
+        waiting_count = (
+            await db.execute(
+                select(func.count(QueueToken.id)).where(
+                    QueueToken.queue_id == queue.id,
+                    QueueToken.status == TokenStatus.WAITING,
+                )
+            )
+        ).scalar_one()
+        waiting_tokens = (
+            await db.execute(
+                select(QueueToken)
+                .where(
+                    QueueToken.queue_id == queue.id,
+                    QueueToken.status == TokenStatus.WAITING,
+                )
+                .order_by(QueueToken.token_number.asc())
+                .limit(20)
+            )
+        ).scalars().all()
+        queue_snapshots.append(
+            {
+                "queue_id": queue.id,
+                "service_id": queue.service_id,
+                "service_name": service_name,
+                "status": queue.status.value,
+                "waiting_count": waiting_count,
+                "waiting_tokens": waiting_tokens,
+            }
+        )
+
+    return {
+        "counters": [
+            {
+                "counter_id": counter.id,
+                "active_token": active_by_counter.get(counter.id),
+            }
+            for counter in counters
+        ],
+        "queues": queue_snapshots,
+    }
