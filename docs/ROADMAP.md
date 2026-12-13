@@ -36,10 +36,10 @@
 
 ## Phase 9: Frontend Portals & Integration (Implemented; runtime verification pending)
 - Customer organization/service discovery, queue joining, token tracking, cancellation, and ML wait-time display.
-- Staff counter operations with organization WebSocket updates and assigned-counter UI restrictions.
+- Staff counter operations with organization WebSocket updates, assigned-counter authorization, initial queue snapshot, active-token restoration, and waiting-token lists.
 - Admin service/counter creation, organization-scoped ML retraining, daily analytics, and historical charts.
 - Authentication context with refresh-token rotation and responsive React + Tailwind UI.
-- Remaining integration gaps: initial staff queue/token snapshot, staff directory/membership provisioning UI, and runtime end-to-end verification.
+- Remaining integration gaps: staff directory/membership provisioning UI and runtime end-to-end verification.
 
 ## Phase 10: Security, Optimization & Portfolio Readiness
 - Review authorization, query performance, error handling, and documentation.
