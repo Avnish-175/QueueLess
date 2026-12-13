@@ -24,7 +24,7 @@ def upgrade() -> None:
         sa.Column("organization_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True),
         sa.Column("tool_name", sa.String(length=64), nullable=False),
         sa.Column("arguments", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("status", sa.Enum("pending", "approved", "rejected", "executed", "expired", name="approval_status"), nullable=False, server_default="pending"),
+        sa.Column("status", sa.Enum("pending", "approved", "rejected", "executed", "expired", "failed", name="approval_status"), nullable=False, server_default="pending"),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
@@ -35,5 +35,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_ai_action_approvals_status", table_name="ai_action_approvals")
+    op.drop_index("ix_ai_action_approvals_organization_id", table_name="ai_action_approvals")
+    op.drop_index("ix_ai_action_approvals_user_id", table_name="ai_action_approvals")
     op.drop_table("ai_action_approvals")
     op.execute("DROP TYPE IF EXISTS approval_status")
