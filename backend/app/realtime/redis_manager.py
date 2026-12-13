@@ -52,10 +52,11 @@ class RedisManager:
         while not self._stopping:
             try:
                 client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+                self._client = client
                 await client.ping()
                 pubsub = client.pubsub()
                 await pubsub.psubscribe(f"{CHANNEL_PREFIX}*")
-                self._client, self._pubsub = client, pubsub
+                self._pubsub = pubsub
                 delay = INITIAL_RETRY_SECONDS
                 logger.info("Redis Pub/Sub connected.")
                 async for message in pubsub.listen():
