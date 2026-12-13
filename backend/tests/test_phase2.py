@@ -213,6 +213,12 @@ def test_production_settings_reject_development_secret():
 
     with pytest.raises(ValidationError):
         Settings(APP_ENV="production", SECRET_KEY="change-this-in-production")
+    with pytest.raises(ValidationError):
+        Settings(
+            APP_ENV="production",
+            SECRET_KEY="development-only-placeholder-do-not-use-in-production",
+            DEBUG=False,
+        )
 
     settings = Settings(
         APP_ENV="production",
