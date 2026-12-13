@@ -4,3 +4,8 @@ export {
   resolveAiApproval,
   sendAiChat,
 } from "./aiApi.js";
+export * from "./authApi.js";
+export * from "./orgApi.js";
+export * from "./queueApi.js";
+export * from "./staffApi.js";
+export * from "./predictionApi.js";
