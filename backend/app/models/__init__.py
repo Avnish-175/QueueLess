@@ -8,6 +8,14 @@ from app.models.organization import (
     OrganizationMembership,
     Service,
 )
+from app.models.queue import (
+    Queue,
+    QueueEvent,
+    QueueEventType,
+    QueueStatus,
+    QueueToken,
+    TokenStatus,
+)
 from app.models.user import RefreshSession, User
 
 __all__ = [
@@ -19,4 +27,10 @@ __all__ = [
     "Service",
     "Counter",
     "CounterStatus",
+    "Queue",
+    "QueueStatus",
+    "QueueToken",
+    "TokenStatus",
+    "QueueEvent",
+    "QueueEventType",
 ]

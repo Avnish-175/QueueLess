@@ -49,12 +49,12 @@ All REST endpoints are versioned under `/api/v1` and use JSON request/response b
 - `POST /organizations/{org_id}/counters` — Create a counter (`Admin`).
 - `PATCH /organizations/{org_id}/counters/{counter_id}/status` — Open, pause, or close a counter (`Staff`).
 
-### 2.6 Queue Joining & Token Management (`/api/v1/queues`)
-- `GET /queues/{queue_id}` — Get live queue summary (waiting count, current token) (`Customer`).
-- `POST /queues/{queue_id}/tokens` — Join a queue and receive a digital token (`Customer`).
-- `GET /tokens/me` — List current user's active and recent tokens (`Customer`).
-- `GET /tokens/{token_id}` — Get token details, live position, and estimated wait time (`Customer` owner or `Staff`).
-- `POST /tokens/{token_id}/cancel` — Cancel an active `waiting` token (`Customer` owner).
+### 2.6 Queue Joining & Token Management (`/api/v1/queues` — Implemented in Phase 3)
+- `POST /queues/join` — Join a service queue (`organization_id`, `service_id`) and receive a sequential digital token (`Customer`).
+- `GET /queues/my-tokens` — List current user's active tokens (`waiting`, `called`, `serving`) with dynamic positions (`Customer`).
+- `GET /queues/tokens/{token_id}` — Get token details (`Customer` owner or active `Staff`/`Admin` in that organization).
+- `POST /queues/tokens/{token_id}/cancel` — Cancel an active `waiting` token (`Customer` owner).
+- `GET /queues/{queue_id}/status` — Get live queue status, service info, waiting count, and customer's position if active (`Customer`).
 
 ### 2.7 Staff Queue Operations (`/api/v1/staff/queues`)
 - `GET /staff/queues/{queue_id}/tokens` — View active waiting/called/skipped tokens (`Staff`).

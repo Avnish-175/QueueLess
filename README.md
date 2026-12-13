@@ -79,8 +79,21 @@ QueueLess/
 
 - **Node.js** (v18+ or v20+) and **npm**
 - **Python** (3.11+)
-- **PostgreSQL** (15+) and **Redis** (7+), or **Docker** + **Docker Compose**
-- *(Later phases)* **Ollama** for local LLM inference
+- **PostgreSQL** (15+) installed natively on Windows (or your OS)
+- *(Later phases)* **Redis** and **Ollama** for real-time broadcasting and local LLM inference
+
+### Native PostgreSQL Setup (Windows)
+
+1. Install PostgreSQL natively on Windows and ensure the PostgreSQL service is running.
+2. Create the database and user (or use your existing PostgreSQL credentials):
+   ```sql
+   CREATE USER queueless WITH PASSWORD 'queueless_password';
+   CREATE DATABASE queueless_db OWNER queueless;
+   ```
+3. Copy `.env.example` to `.env` and set `DATABASE_URL` to match your native PostgreSQL instance:
+   ```env
+   DATABASE_URL=postgresql+asyncpg://queueless:queueless_password@localhost:5432/queueless_db
+   ```
 
 ---
 

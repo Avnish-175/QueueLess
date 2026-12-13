@@ -74,44 +74,41 @@ Physical or virtual service counters/rooms within an organization.
 - `assigned_staff_id` (UUID, FK -> `users.id`, Nullable)
 - `created_at`, `updated_at` (Timestamp)
 
-### 2.6 `queues`
-Active queue instances for a service (e.g., daily queue or shift queue).
+### 2.6 `queues` (Implemented in Phase 3)
+Active daily queue instances for a service, keyed by `(organization_id, service_id, queue_date)`.
 - `id` (UUID, PK)
 - `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
 - `service_id` (UUID, FK -> `services.id`, Not Null, Indexed)
-- `name` (String, Not Null)
+- `queue_date` (Date, Not Null, Indexed — computed in organization's timezone)
 - `status` (Enum: `open`, `paused`, `closed`, Default: `open`)
-- `current_token_number` (Integer, Default: `0`)
-- `queue_date` (Date, Not Null, Indexed)
+- `last_token_number` (Integer, Default: `0`)
 - `created_at`, `updated_at` (Timestamp)
-- **Constraint:** Unique(`service_id`, `queue_date`, `name`)
+- **Constraint:** Unique(`organization_id`, `service_id`, `queue_date`)
 
-### 2.7 `queue_tokens`
+### 2.7 `queue_tokens` (Implemented in Phase 3)
 Individual customer tickets in a queue.
 - `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `service_id` (UUID, FK -> `services.id`, Not Null)
 - `queue_id` (UUID, FK -> `queues.id`, Not Null, Indexed)
 - `customer_id` (UUID, FK -> `users.id`, Not Null, Indexed)
 - `token_number` (Integer, Not Null)
-- `display_code` (String(16), Not Null — e.g., `"GC-014"`)
+- `token_code` (String(20), Not Null — e.g., `"GC001"`)
 - `status` (Enum: `waiting`, `called`, `serving`, `served`, `skipped`, `cancelled`, Default: `waiting`, Indexed)
-- `priority` (Integer, Default: `0`)
 - `joined_at` (Timestamp, Not Null)
-- `called_at` (Timestamp, Nullable)
-- `served_at` (Timestamp, Nullable)
-- `cancelled_at` (Timestamp, Nullable)
-- **Constraint:** Unique(`queue_id`, `token_number`)
+- `called_at`, `service_started_at`, `completed_at`, `cancelled_at` (Timestamp, Nullable)
+- `created_at`, `updated_at` (Timestamp)
+- **Constraints:**
+  - Unique(`queue_id`, `token_number`)
+  - Partial Unique Index `uq_active_customer_queue_token` on (`queue_id`, `customer_id`) `WHERE status IN ('waiting', 'called', 'serving')`
 
-### 2.8 `queue_events`
-Immutable audit log of all token status transitions for analytics and ML training.
+### 2.8 `queue_events` (Implemented in Phase 3)
+Immutable audit log of all token status transitions.
 - `id` (UUID, PK)
-- `organization_id` (UUID, FK -> `organizations.id`, Not Null, Indexed)
-- `queue_id` (UUID, FK -> `queues.id`, Not Null, Indexed)
-- `token_id` (UUID, FK -> `queue_tokens.id`, Not Null, Indexed)
-- `actor_id` (UUID, FK -> `users.id`, Nullable)
-- `event_type` (Enum: `joined`, `called`, `recalled`, `serving_started`, `served`, `skipped`, `cancelled`, Not Null)
-- `metadata_json` (JSONB, Nullable)
+- `queue_token_id` (UUID, FK -> `queue_tokens.id`, Not Null, Indexed)
+- `event_type` (Enum: `token_created`, `token_cancelled`, `token_called`, `service_started`, `service_completed`, `token_skipped`, `token_recalled`, Not Null)
+- `previous_status` (String(32), Nullable)
+- `new_status` (String(32), Not Null)
+- `performed_by` (UUID, FK -> `users.id`, Nullable)
+- `metadata` (JSONB, Nullable)
 - `created_at` (Timestamp, Not Null, Indexed)
 
 ### 2.9 `service_sessions`
