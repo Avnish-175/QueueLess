@@ -14,6 +14,7 @@ const STATUS_STYLES = {
   executed: "bg-emerald-100 text-emerald-800 border-emerald-200",
   rejected: "bg-slate-100 text-slate-700 border-slate-200",
   expired: "bg-rose-100 text-rose-800 border-rose-200",
+  failed: "bg-rose-100 text-rose-800 border-rose-200",
 };
 
 export default function ApprovalCard({ approval, onResolve }) {
