@@ -67,9 +67,9 @@ All REST endpoints are versioned under `/api/v1` and use JSON request/response b
 - `GET /notifications` — List notifications for the authenticated user (`Customer`).
 - `PATCH /notifications/{notification_id}/read` — Mark a notification as read (`Customer` owner).
 
-### 2.9 Analytics (`/api/v1/organizations/{org_id}/analytics`)
-- `GET /organizations/{org_id}/analytics/summary` — Today's throughput, average wait time, active counters (`Staff` / `Admin`).
-- `GET /organizations/{org_id}/analytics/historical` — Time-series metrics for Recharts dashboards (`Admin`).
+### 2.9 Analytics (`/api/v1/organizations/{org_id}/analytics` — Implemented in Phase 7)
+- `GET /organizations/{org_id}/analytics/summary` — Organization-local business-day token counts by status, average join-to-service-start wait, average service duration, and open/total counters (`Staff` / `Admin`).
+- `GET /organizations/{org_id}/analytics/historical?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` — Daily token totals, served/skipped/cancelled counts, average wait, and average service duration for an inclusive range of up to 90 days. Empty dates are returned with zero counts (`Admin`).
 
 ### 2.10 ML Predictions (`/api/v1/predictions` — Implemented in Phase 6)
 - `GET /predictions/tokens/{token_id}` — Estimate **remaining** minutes until service starts. The ML model predicts total wait from `joined_at` using join-time features, then subtracts elapsed time; the heuristic fallback uses current waiting/called tokens and currently open counters. Returns `expected_service_start_at`, an approximate `uncertainty_range_minutes`, `source` (`ml_model`, `fallback_estimate`, `token_called`, or `already_serving`), and `model_version` (`Customer` owner or active `Staff`/`Admin`).
