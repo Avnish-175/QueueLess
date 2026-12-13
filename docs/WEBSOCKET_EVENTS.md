@@ -1,31 +1,34 @@
 # QueueLess — WebSocket Event Contracts (Phase 5)
 
-Real-time updates are delivered over WebSockets and fanned out across backend workers using **Redis Pub/Sub** (`queueless:events:*`). If Redis is unavailable, the application logs a warning and continues serving REST requests without crashing.
+Queue events are committed to PostgreSQL first and then published through Redis Pub/Sub (`queueless:events:*`) for cross-worker fanout. PostgreSQL remains the source of truth. Redis reconnects automatically with bounded backoff; while Redis is offline, REST requests continue and real-time delivery is best-effort.
 
-## 1. Endpoints & Authentication Flow
+## 1. Endpoints and Authentication
 
-- **Customer Token Stream:** `ws://<host>/api/v1/ws/tokens/{token_id}`
-- **Staff/Admin Organization Stream:** `ws://<host>/api/v1/ws/organizations/{org_id}`
+- **Customer token stream:** `ws://<host>/api/v1/ws/tokens/{token_id}`
+- **Staff/admin organization stream:** `ws://<host>/api/v1/ws/organizations/{org_id}`
 
-### Initial-Message Authentication
-Access tokens are **not** placed in URL query parameters. After the WebSocket opens, the client must send an initial JSON auth frame within 10 seconds:
+After the WebSocket opens, the client must send an initial JSON authentication frame within 10 seconds:
+
 ```json
 {
   "type": "auth",
   "token": "<jwt_access_token>"
 }
 ```
-- The server validates the JWT, checks `User.is_active`, and verifies database ownership (`QueueToken.customer_id == user.id` for token streams; active `OrganizationMembership` for organization streams).
-- Unauthorized connections are closed with code `4001` (auth failed) or `4003` (forbidden).
 
----
+The JWT is never placed in the URL. The server validates the access token and active user, then checks:
+- Customer token stream: the token belongs to the authenticated customer.
+- Organization stream: the user has an active membership in the requested organization.
+- Admins receive organization events. Staff receive counter-specific events only for counters currently assigned to them.
+
+The server sends an `event: connected` acknowledgement only after authentication and authorization succeed. Unauthorized sockets close with code `4001` (authentication failure) or `4003` (forbidden).
 
 ## 2. Event Envelope
 
 ```json
 {
   "event": "event.name",
-  "timestamp": "2026-12-13T11:20:00Z",
+  "timestamp": "ISO-8601 timestamp",
   "organization_id": "uuid",
   "queue_id": "uuid",
   "token_id": "uuid-or-null",
@@ -33,21 +36,24 @@ Access tokens are **not** placed in URL query parameters. After the WebSocket op
 }
 ```
 
----
-
 ## 3. Published Events
 
-- `token_joined` — Customer joined a queue (`org` + `token` channels).
-- `token_called` — Staff called a token to a counter (`org` + `token` channels).
-- `service_started` — Staff started serving a token (`org` + `token` channels).
-- `service_completed` — Staff completed serving a token (`org` + `token` channels).
-- `token_skipped` — Staff skipped a token (`org` + `token` channels).
-- `token_recalled` — Staff recalled a called token (`org` + `token` channels).
-- `queue_updated` — Queue state/counts changed (`org` channel).
-- `queue_position_updated` — Individual waiting position recalculated (`token` channel only, never broadcast to the whole organization).
+- `token_joined` — customer joined a queue.
+- `token_called` — staff called a token; includes `counter_id` and `counter_name`.
+- `service_started` — service started; includes `counter_id` when assigned.
+- `service_completed` — service completed; includes `counter_id` when assigned.
+- `token_skipped` — token skipped; includes `counter_id` when assigned.
+- `token_recalled` — token recalled; includes `counter_id` when assigned.
+- `queue_updated` — aggregate queue state changed; no customer-specific token details.
+- `queue_position_updated` — individual waiting position; sent only to that token's private channel, never broadcast to the organization.
 
----
+Counter-specific event payloads are filtered by the WebSocket manager for staff sockets. Admin sockets can receive all organization events.
 
-## 4. Frontend Reconnection Behavior
+## 4. Frontend Reconnection
 
-[wsClient.js](file:///c:/Users/ak789/Desktop/proj/QueueLess/frontend/src/api/wsClient.js) prevents duplicate connections, sends the initial auth frame on `onopen`, ignores malformed JSON frames, and reconnects on unexpected disconnects with bounded exponential backoff (1s up to 30s).
+The frontend WebSocket client:
+- Sends the JWT as the initial JSON frame.
+- Treats the server's `connected` event as confirmation of a successful connection.
+- Ignores malformed JSON frames.
+- Retries unexpected network disconnects with bounded exponential backoff (1–30 seconds).
+- Stops retrying after authentication/authorization close codes `4001` and `4003`; the caller can explicitly invoke `reconnect()` after credentials or access have changed.
