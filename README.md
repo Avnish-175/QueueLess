@@ -4,14 +4,14 @@
 
 ## Core Capabilities
 - **Customers:** Register/log in, discover organizations and services, join digital queues, track token status and waiting position in real time, and cancel eligible tokens.
-- **Staff / Operators:** View active queues, call the next token, start/complete service, skip or recall tokens, and manage counter availability.
-- **Administrators:** Manage organizations, services, counters, and staff; monitor daily queue performance and historical analytics.
+- **Staff / Operators:** View configured counters, call the next token, start/complete service, skip or recall tokens, and manage assigned counter availability.
+- **Administrators:** Manage services and counters, retrain organization-scoped ML models, and monitor daily queue performance and historical analytics. Counter assignment is supported by the API; staff membership provisioning is not yet exposed.
 - **Real-time updates:** Authenticated WebSocket streams deliver token and queue events. Redis Pub/Sub distributes events across backend workers.
 - **Wait-time prediction:** Organization-scoped CPU scikit-learn models estimate remaining wait; a transparent heuristic is used when a compatible trained model is unavailable.
-- **Analytics & reporting:** Staff can view daily queue summaries; administrators can inspect daily trends for up to 90 days.
+- **Analytics & reporting:** Staff can access daily queue summaries; administrators can view daily trends for up to 90 days through the admin dashboard.
 - **Controlled AI assistant (Phase 8A):** Local Ollama/Qwen chat with allow-listed read-only tools and explicit five-minute approval requests for queue mutations. The backend model has no direct database access.
 
-## Technology Stack
+## Current Integration Notes\n- The staff console receives live counter events, but a persisted initial active-token/queue snapshot endpoint is still needed to restore current tokens after a page refresh and show the full waiting list.\n- Staff membership creation and organization staff-directory listing are not yet implemented.\n\n## Technology Stack
 ### Frontend
 - React + Vite (JavaScript and JSX only; no TypeScript)
 - Tailwind CSS
