@@ -19,6 +19,7 @@ class ApprovalStatus(str, enum.Enum):
     REJECTED = "rejected"
     EXECUTED = "executed"
     EXPIRED = "expired"
+    FAILED = "failed"
 
 
 class AIActionApproval(Base):
