@@ -18,6 +18,7 @@ from app.auth.security import (
 from app.core.config import settings
 from app.models.user import RefreshSession, User
 from app.schemas.auth import RegisterRequest, TokenResponse
+from app.services.user_service import get_user_with_memberships
 
 
 async def _issue_token_pair(
@@ -62,7 +63,7 @@ async def register_user(db: AsyncSession, data: RegisterRequest) -> User:
     db.add(user)
     await db.commit()
     await db.refresh(user)
-    return user
+    return await get_user_with_memberships(db, user.id) or user
 
 
 async def authenticate_user(

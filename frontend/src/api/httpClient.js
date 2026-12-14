@@ -70,8 +70,11 @@ export async function apiRequest(
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
-    throw new Error("Unable to reach the QueueLess backend.");
+  } catch (networkErr) {
+    console.error(`[apiRequest] Network/CORS error on ${method} ${path}:`, networkErr);
+    throw new Error(
+      "Unable to reach the QueueLess backend. Please check that the server is running."
+    );
   }
 
   if (
@@ -100,12 +103,23 @@ export async function apiRequest(
   }
 
   if (!response.ok) {
+    const defaultMessages = {
+      401: "Authentication required. Please sign in again.",
+      403: "You do not have permission to perform this action.",
+      404: "The requested resource was not found.",
+      422: "The submitted data is invalid.",
+      500: "An unexpected server error occurred. Please try again later.",
+    };
     const detail =
       typeof data?.detail === "string"
         ? data.detail
         : Array.isArray(data?.detail)
         ? data.detail.map((item) => item.msg || "Invalid request").join(", ")
-        : `Request failed (${response.status}).`;
+        : defaultMessages[response.status] ||
+          (response.status >= 500
+            ? defaultMessages[500]
+            : `Request failed (${response.status}).`);
+    console.error(`[apiRequest] HTTP ${response.status} on ${method} ${path}:`, detail);
     const err = new Error(detail);
     err.status = response.status;
     throw err;
