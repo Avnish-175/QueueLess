@@ -91,7 +91,7 @@ class OrganizationMemberResponse(BaseModel):
     membership_id: UUID
     user_id: UUID
     full_name: str
-    email: EmailStr
+    email: str
     role: MembershipRole
     is_active: bool
     created_at: datetime
